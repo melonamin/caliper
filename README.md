@@ -9,9 +9,10 @@ A [PixelSnap](https://pixelsnap.com/)-style tool, native to Wayland.
 
 ## Status
 
-Feature complete at v0.2.0, covering both [PixelSnap](https://pixelsnap.com/)
-and [xScope](https://xscopeapp.com/). Everything below works and is covered by
-tests.
+v0.3.0. Covers both [PixelSnap](https://pixelsnap.com/) and
+[xScope](https://xscopeapp.com/), and follows their interaction models rather
+than only their feature lists — see
+[the research notes](docs/plans/2026-08-23-interaction-model.md).
 
 The one xScope tool deliberately left out is Mirror, which shows iOS and Apple
 Watch devices; there is no Linux equivalent worth faking.
@@ -58,9 +59,11 @@ behind, so Caliper connects rather than trusting the file to exist.
 
 ## Use
 
-Hover anything and Caliper outlines it and reports its size. Drag a rough box
-around something and it snaps onto the object inside. Click to keep a
-measurement on screen while you move the cursor away.
+`SUPER + ALT + M` starts measuring. **The screen stays live** — what is under
+the overlay carries on as normal, so you are measuring what is actually there.
+Hover anything and Caliper outlines it and reports its size; drag a rough box
+and it snaps onto the object inside. Press `?` at any point for the full key
+list.
 
 Shift-drag measures a distance instead, with both ends snapping onto the
 nearest edge — so a sloppy drag across a gap reports the gap, not wherever the
@@ -100,10 +103,18 @@ gamma-encoded sRGB shifts even neutral grey and overstates the effect.
 
 ### Tolerance
 
-Tolerance is how much colour variation still counts as the same surface.
-Raising it walks past shading, gradients, and drop shadows to stop only at hard
-edges; lowering it catches faint boundaries at the cost of stopping early on
-textured content. It starts at 20.
+Tolerance is how much colour variation still counts as one surface. `T` cycles
+four steps — off, low, medium, high. Raising it walks past shading, gradients
+and drop shadows to stop only at hard edges; lowering it catches faint
+boundaries at the cost of stopping early on textured content.
+
+### Live, and freezing
+
+Measuring happens over the live screen: the overlay is transparent, so
+animations play and content updates while you work. Pixels are read a tile at a
+time around the cursor rather than as one big grab, which is what makes that
+affordable. `F` freezes the screen when you need to measure something that will
+not hold still — a menu, a video, a hover state.
 
 ### Command line
 
@@ -200,6 +211,14 @@ Guides live in Hyprland's layout coordinates, so one dropped on the left
 display keeps its place and a horizontal guide runs across every monitor. They
 are saved to `~/.config/caliper/session.json` and come back when you start the
 tools again.
+
+**There is only one kind of guide.** One dropped with `V` while measuring is
+the same guide the tools show, and the other way round. A placement command
+starts the tools if they are not already up, so a keybind just works:
+
+```lua
+o.bind("SUPER + ALT + G", "Caliper: guide", "caliper guide vertical")
+```
 
 One bind is enough to reach everything, since the panel is the menu:
 

@@ -33,6 +33,9 @@
 /** Checks the copied summary and the saved image carry what is on screen. */
 [[nodiscard]] bool runOverlayExportSmoke(QString &error);
 
+/** Checks the key card opens, closes, and unwinds before the marks do. */
+[[nodiscard]] bool runOverlayKeyCardSmoke(QString &error);
+
 /** Checks the tolerance keys move and clamp. */
 [[nodiscard]] bool runOverlayToleranceSmoke(QString &error);
 

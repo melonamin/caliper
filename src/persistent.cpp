@@ -561,8 +561,13 @@ QJsonObject PersistentOverlay::handleCommand(const QJsonObject &command) {
 
   const CommandOutcome outcome =
       applySessionCommand(session_, command, context);
-  if (outcome.sessionChanged)
+  if (outcome.sessionChanged) {
     setSession(outcome.session);
+  } else if (outcome.reloaded) {
+    // Already on disk; adopt it without writing it straight back.
+    session_ = outcome.session;
+    refresh();
+  }
   if (outcome.editingRequested) {
     setEditing(outcome.editingValue);
     if (panel_)

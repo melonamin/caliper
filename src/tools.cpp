@@ -551,6 +551,21 @@ CommandOutcome applySessionCommand(const Session &session,
     return outcome;
   }
 
+  if (name == QStringLiteral("reload")) {
+    // The measuring overlay writes guides straight to the session file; this
+    // is how it tells a running instance to show them without a restart.
+    Session reloaded;
+    QString loadError;
+    if (!loadSession(reloaded, loadError))
+      return fail(loadError);
+    outcome.session = reloaded;
+    outcome.sessionChanged = false;
+    outcome.reloaded = true;
+    outcome.reply = {{QStringLiteral("ok"), true},
+                     {QStringLiteral("guides"), reloaded.guides.size()}};
+    return outcome;
+  }
+
   if (name == QStringLiteral("clear")) {
     if (!outcome.session.isEmpty()) {
       outcome.session.clear();

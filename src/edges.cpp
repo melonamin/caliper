@@ -91,11 +91,64 @@ int channelDelta(QRgb a, QRgb b) {
   return std::max({deltaRed, deltaGreen, deltaBlue});
 }
 
-int toleranceThreshold(int tolerance) {
-  // 0 stays sensitive enough to ignore sensor-free noise but catch faint
-  // borders; 100 walks past anything short of a hard edge.
-  const int clamped = std::clamp(tolerance, 0, 100);
-  return 8 + (clamped * 120) / 100;
+int toleranceThreshold(Tolerance tolerance) {
+  switch (tolerance) {
+  case Tolerance::Off:
+    // Stops at anything at all, including antialiasing. For flat, hard-edged
+    // material where nothing should be walked past.
+    return 8;
+  case Tolerance::Low:
+    return 32;
+  case Tolerance::Medium:
+    return 72;
+  case Tolerance::High:
+    // Walks past shadows and gradients to stop only at a hard edge.
+    return 128;
+  }
+  return 32;
+}
+
+QString toleranceName(Tolerance tolerance) {
+  switch (tolerance) {
+  case Tolerance::Off:
+    return QStringLiteral("off");
+  case Tolerance::Low:
+    return QStringLiteral("low");
+  case Tolerance::Medium:
+    return QStringLiteral("medium");
+  case Tolerance::High:
+    return QStringLiteral("high");
+  }
+  return QStringLiteral("low");
+}
+
+Tolerance nextTolerance(Tolerance tolerance) {
+  switch (tolerance) {
+  case Tolerance::Off:
+    return Tolerance::Low;
+  case Tolerance::Low:
+    return Tolerance::Medium;
+  case Tolerance::Medium:
+    return Tolerance::High;
+  case Tolerance::High:
+    break;
+  }
+  return Tolerance::Off;
+}
+
+Tolerance toleranceFromName(const QString &name, bool *ok) {
+  const QString wanted = name.trimmed().toLower();
+  for (const Tolerance candidate : {Tolerance::Off, Tolerance::Low,
+                                    Tolerance::Medium, Tolerance::High}) {
+    if (toleranceName(candidate) == wanted) {
+      if (ok)
+        *ok = true;
+      return candidate;
+    }
+  }
+  if (ok)
+    *ok = false;
+  return kDefaultTolerance;
 }
 
 EdgeHit scanToEdge(const QImage &frame, QPoint origin, QPoint direction,
@@ -125,7 +178,7 @@ EdgeHit scanToEdge(const QImage &frame, QPoint origin, QPoint direction,
   }
 }
 
-SnapResult snapRect(const QImage &frame, QPoint seed, int tolerance) {
+SnapResult snapRect(const QImage &frame, QPoint seed, Tolerance tolerance) {
   SnapResult result;
   if (frame.isNull() || !inside(frame, seed.x(), seed.y()))
     return result;
@@ -147,7 +200,7 @@ SnapResult snapRect(const QImage &frame, QPoint seed, int tolerance) {
 }
 
 GapResult measureGaps(const QImage &frame, const QRect &element,
-                      int tolerance) {
+                      Tolerance tolerance) {
   GapResult gaps;
   if (frame.isNull() || element.isEmpty())
     return gaps;
@@ -191,7 +244,7 @@ GapResult measureGaps(const QImage &frame, const QRect &element,
 }
 
 QPoint snapEndpoint(const QImage &frame, QPoint point, Qt::Orientation axis,
-                    int radius, int tolerance) {
+                    int radius, Tolerance tolerance) {
   if (frame.isNull() || radius <= 0 || !inside(frame, point.x(), point.y()))
     return point;
 
@@ -224,7 +277,7 @@ QPoint snapEndpoint(const QImage &frame, QPoint point, Qt::Orientation axis,
 }
 
 SnapResult snapToBounds(const QImage &frame, const QRect &loose,
-                        int tolerance) {
+                        Tolerance tolerance) {
   SnapResult result;
   if (frame.isNull())
     return result;

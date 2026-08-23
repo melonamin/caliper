@@ -102,7 +102,7 @@ people complain about. Tools are turned off from the palette or menu bar.
 6. **Twelve keys in the measure mode with no grouping**, and until this week no
    on-screen hint of what any of them were.
 
-## Proposed model
+## The model, as built in v0.3.0
 
 Keep two halves, but make them the two halves that actually exist, and let them
 share one set of objects.

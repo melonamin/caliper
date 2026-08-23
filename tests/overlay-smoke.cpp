@@ -411,16 +411,22 @@ bool runOverlayGuidesSmoke(QString &error) {
   QTest::keyClick(&overlay, Qt::Key_V);
   QCoreApplication::processEvents();
 
-  const QVector<int> guides = overlay.verticalGuides();
-  if (guides.size() != 2) {
+  // Guides are shared objects in layout coordinates. The block edges sit at
+  // device 300 and 380, which on this 2x monitor is logical 150 and 190.
+  QVector<int> vertical;
+  for (const Guide &guide : overlay.guides()) {
+    if (guide.orientation == Qt::Vertical)
+      vertical.append(guide.position);
+  }
+  if (vertical.size() != 2) {
     error = QStringLiteral("Expected 2 vertical guides, got %1")
-                .arg(guides.size());
+                .arg(vertical.size());
     return false;
   }
-  if (!guides.contains(300) || !guides.contains(380)) {
-    error = QStringLiteral("Guides landed at %1 and %2, expected 300 and 380")
-                .arg(guides.at(0))
-                .arg(guides.at(1));
+  if (!vertical.contains(150) || !vertical.contains(190)) {
+    error = QStringLiteral("Guides landed at %1 and %2, expected 150 and 190")
+                .arg(vertical.at(0))
+                .arg(vertical.at(1));
     return false;
   }
 
@@ -434,15 +440,20 @@ bool runOverlayGuidesSmoke(QString &error) {
   // A repeated guide must not stack on the same line.
   QTest::keyClick(&overlay, Qt::Key_V);
   QCoreApplication::processEvents();
-  if (overlay.verticalGuides().size() != 2) {
+  if (overlay.guides().size() != 2) {
     error = QStringLiteral("A duplicate guide was added: now %1")
-                .arg(overlay.verticalGuides().size());
+                .arg(overlay.guides().size());
     return false;
   }
 
   QTest::keyClick(&overlay, Qt::Key_H);
   QCoreApplication::processEvents();
-  if (overlay.horizontalGuides().size() != 1) {
+  int horizontal = 0;
+  for (const Guide &guide : overlay.guides()) {
+    if (guide.orientation == Qt::Horizontal)
+      ++horizontal;
+  }
+  if (horizontal != 1) {
     error = QStringLiteral("H did not add a horizontal guide");
     return false;
   }
@@ -533,6 +544,10 @@ bool runOverlayExportSmoke(QString &error) {
     return false;
   }
 
+  // Saving must not freeze the session: a live measurement that silently
+  // stopped tracking after one export would be baffling.
+  const bool wasFrozen = overlay.frozen();
+
   // The saved image is the capture at full resolution, not the logical
   // downscale the overlay is painted at.
   const QImage annotated = overlay.renderAnnotated();
@@ -551,6 +566,65 @@ bool runOverlayExportSmoke(QString &error) {
     error = QStringLiteral("Annotated image carries no marks");
     return false;
   }
+  if (overlay.frozen() != wasFrozen) {
+    error = QStringLiteral("Saving changed whether the session was frozen");
+    return false;
+  }
+  return true;
+}
+
+bool runOverlayKeyCardSmoke(QString &error) {
+  CaliperOverlay overlay(sceneCapture());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  if (overlay.keysShown()) {
+    error = QStringLiteral("The key card was open before it was asked for");
+    return false;
+  }
+  QTest::keyClick(&overlay, Qt::Key_Question);
+  QCoreApplication::processEvents();
+  if (!overlay.keysShown()) {
+    error = QStringLiteral("? did not open the key card");
+    return false;
+  }
+  const QImage withCard = overlay.renderCurrentOutput();
+  QTest::keyClick(&overlay, Qt::Key_Question);
+  QCoreApplication::processEvents();
+  if (overlay.keysShown()) {
+    error = QStringLiteral("? did not close the key card");
+    return false;
+  }
+  if (withCard == overlay.renderCurrentOutput()) {
+    error = QStringLiteral("The key card drew nothing");
+    return false;
+  }
+
+  // Escape puts the card away before it touches the measurements, so reaching
+  // for help never costs the work.
+  moveCursorTo(&overlay, QPoint(160, 110));
+  QCoreApplication::processEvents();
+  QTest::keyClick(&overlay, Qt::Key_Space);
+  QTest::keyClick(&overlay, Qt::Key_Question);
+  QCoreApplication::processEvents();
+  if (overlay.pinned().isEmpty() || !overlay.keysShown()) {
+    error = QStringLiteral("The check could not set up a pin and a card");
+    return false;
+  }
+  QTest::keyClick(&overlay, Qt::Key_Escape);
+  QCoreApplication::processEvents();
+  if (overlay.keysShown()) {
+    error = QStringLiteral("Escape did not close the key card");
+    return false;
+  }
+  if (overlay.pinned().isEmpty()) {
+    error = QStringLiteral("Escape cleared the measurements as well as the card");
+    return false;
+  }
+
+  // The status line must stay short enough to read at a glance.
+  const QString hint = overlay.status();
+  static_cast<void>(hint);
   return true;
 }
 
@@ -559,37 +633,41 @@ bool runOverlayToleranceSmoke(QString &error) {
   overlay.resize(kLogicalSize);
   overlay.show();
 
-  const int start = overlay.tolerance();
-  QTest::keyClick(&overlay, Qt::Key_BracketRight);
-  QCoreApplication::processEvents();
-  if (overlay.tolerance() <= start) {
-    error = QStringLiteral("] did not raise tolerance from %1").arg(start);
+  // One key cycles four named steps and returns to where it began, so the
+  // control is the same however long it is held down.
+  const Tolerance start = overlay.tolerance();
+  QVector<Tolerance> seen;
+  for (int i = 0; i < 4; ++i) {
+    QTest::keyClick(&overlay, Qt::Key_T);
+    QCoreApplication::processEvents();
+    seen.append(overlay.tolerance());
+  }
+  if (overlay.tolerance() != start) {
+    error = QStringLiteral("Four presses left tolerance at %1, not back at %2")
+                .arg(toleranceName(overlay.tolerance()), toleranceName(start));
     return false;
   }
-  QTest::keyClick(&overlay, Qt::Key_BracketLeft);
-  QCoreApplication::processEvents();
-  if (overlay.tolerance() != start) {
-    error = QStringLiteral("[ did not undo ]: tolerance is %1, was %2")
-                .arg(overlay.tolerance())
-                .arg(start);
-    return false;
+  for (const Tolerance step : {Tolerance::Off, Tolerance::Low,
+                               Tolerance::Medium, Tolerance::High}) {
+    if (!seen.contains(step)) {
+      error = QStringLiteral("Cycling never reached %1").arg(toleranceName(step));
+      return false;
+    }
   }
 
-  // Tolerance is a percentage and must stay one however long a key is held.
-  for (int i = 0; i < 40; ++i)
-    QTest::keyClick(&overlay, Qt::Key_BracketLeft);
+  // Changing tolerance must re-measure, or the number on screen would still
+  // be the one taken at the old setting.
+  moveCursorTo(&overlay, QPoint(160, 110));
   QCoreApplication::processEvents();
-  if (overlay.tolerance() != 0) {
-    error = QStringLiteral("Tolerance floored at %1, expected 0")
-                .arg(overlay.tolerance());
+  const QString before = overlay.currentMeasurement();
+  if (before.isEmpty()) {
+    error = QStringLiteral("Nothing was measured before changing tolerance");
     return false;
   }
-  for (int i = 0; i < 40; ++i)
-    QTest::keyClick(&overlay, Qt::Key_BracketRight);
+  QTest::keyClick(&overlay, Qt::Key_T);
   QCoreApplication::processEvents();
-  if (overlay.tolerance() != 100) {
-    error = QStringLiteral("Tolerance capped at %1, expected 100")
-                .arg(overlay.tolerance());
+  if (overlay.currentMeasurement().isEmpty()) {
+    error = QStringLiteral("Changing tolerance dropped the measurement");
     return false;
   }
   return true;

@@ -22,13 +22,17 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QElapsedTimer>
 #include <QLockFile>
+#include <QProcess>
+#include <QThread>
 #include <QScreen>
 #include <QSocketNotifier>
 #include <QWindow>
 
 #include <cerrno>
 #include <csignal>
+#include <sys/types.h>
 #include <cstdio>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -139,7 +143,7 @@ int runProbe() {
  * Scriptable on its own, and the only way to check detection against real
  * screen content rather than a synthetic frame.
  */
-int runMeasureAt(const QString &spec, int tolerance) {
+int runMeasureAt(const QString &spec, Tolerance tolerance) {
   const QStringList parts = spec.split(QLatin1Char(','));
   bool xOk = false;
   bool yOk = false;
@@ -168,7 +172,7 @@ int runMeasureAt(const QString &spec, int tolerance) {
 
   QJsonObject report;
   report[QStringLiteral("monitor")] = capture.monitor.name;
-  report[QStringLiteral("tolerance")] = tolerance;
+  report[QStringLiteral("tolerance")] = toleranceName(tolerance);
   report[QStringLiteral("deviceX")] = qFloor(device.x());
   report[QStringLiteral("deviceY")] = qFloor(device.y());
   report[QStringLiteral("valid")] = snapped.valid;
@@ -239,14 +243,85 @@ int runColorAt(const QString &spec, bool copy, bool asRgb) {
   return 0;
 }
 
+/**
+ * Starts the tools instance and waits for it to answer. A keybind should place
+ * a guide whether or not anything is running yet; making the user start the
+ * tools first is ceremony that serves nobody.
+ */
+bool startToolsAndWait(QString &error) {
+  if (!QProcess::startDetached(QCoreApplication::applicationFilePath(),
+                               {QStringLiteral("tools")})) {
+    error = QStringLiteral("Could not start the tools instance");
+    return false;
+  }
+  QElapsedTimer clock;
+  clock.start();
+  while (clock.elapsed() < 4000) {
+    if (controlServerRunning())
+      return true;
+    QThread::msleep(50);
+  }
+  error = QStringLiteral("The tools instance did not come up");
+  return false;
+}
+
+/**
+ * Takes the single-instance lock, clearing one left behind by a process that
+ * is no longer running.
+ *
+ * A killed instance leaves its lock file on disk, and with stale detection off
+ * Qt will not reclaim it — so one crash would wedge the app permanently. The
+ * owner's liveness is the honest test, since a long measuring session is a
+ * perfectly good reason for a lock to be old.
+ */
+bool acquireInstanceLock(QLockFile &lock) {
+  if (lock.tryLock(0))
+    return true;
+
+  qint64 pid = 0;
+  QString hostname;
+  QString application;
+  if (lock.getLockInfo(&pid, &hostname, &application) && pid > 0 &&
+      ::kill(static_cast<pid_t>(pid), 0) != 0 && errno == ESRCH) {
+    lock.removeStaleLockFile();
+    return lock.tryLock(0);
+  }
+  return false;
+}
+
+/**
+ * Whether a command should bring the tools up when nothing is running.
+ *
+ * Placing something should just work from a keybind. Asking after the state,
+ * or telling it to stop, must not launch an app to answer — a `status` poll
+ * that starts an instance is worse than one that says nothing is running.
+ */
+bool startsTools(const QString &name) {
+  return name == QStringLiteral("guide") || name == QStringLiteral("frame") ||
+         name == QStringLiteral("ruler") || name == QStringLiteral("screen") ||
+         name == QStringLiteral("overlay");
+}
+
 /** Sends one command to a running tools instance and prints the reply. */
 int forwardCommand(const QJsonObject &command) {
   QJsonObject reply;
   QString error;
   if (!sendControlCommand(command, reply, error)) {
-    std::fprintf(stderr, "%s\n", qPrintable(error));
-    std::fprintf(stderr, "Start one with: caliper tools\n");
-    return 1;
+    if (!startsTools(command.value(QStringLiteral("command")).toString())) {
+      std::fprintf(stderr, "%s\n", qPrintable(error));
+      return 1;
+    }
+    // Nothing listening yet, and this command makes something: start the tools
+    // rather than refuse it.
+    QString startError;
+    if (!startToolsAndWait(startError)) {
+      std::fprintf(stderr, "%s\n", qPrintable(startError));
+      return 1;
+    }
+    if (!sendControlCommand(command, reply, error)) {
+      std::fprintf(stderr, "%s\n", qPrintable(error));
+      return 1;
+    }
   }
   std::printf("%s\n",
               QJsonDocument(reply).toJson(QJsonDocument::Compact).constData());
@@ -343,9 +418,9 @@ int main(int argc, char **argv) {
   parser.addOption(measureOption);
   const QCommandLineOption toleranceOption(
       QStringLiteral("tolerance"),
-      QStringLiteral("Edge tolerance, 0 to 100 (default %1).")
-          .arg(kDefaultTolerance),
-      QStringLiteral("percent"), QString::number(kDefaultTolerance));
+      QStringLiteral("Edge tolerance: off, low, medium or high (default %1).")
+          .arg(toleranceName(kDefaultTolerance)),
+      QStringLiteral("level"), toleranceName(kDefaultTolerance));
   parser.addOption(toleranceOption);
   const QCommandLineOption colorOption(
       {QStringLiteral("color-at"), QStringLiteral("colour-at")},
@@ -385,7 +460,13 @@ int main(int argc, char **argv) {
   }
   theme::loadOmarchyTheme(accentOverride);
 
-  const int tolerance = parser.value(toleranceOption).toInt();
+  bool toleranceOk = false;
+  const Tolerance tolerance =
+      toleranceFromName(parser.value(toleranceOption), &toleranceOk);
+  if (!toleranceOk) {
+    std::fprintf(stderr, "--tolerance wants off, low, medium or high\n");
+    return 2;
+  }
 
   if (parser.isSet(probeOption))
     return runProbe();
@@ -432,11 +513,14 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "Could not create private runtime directory\n");
     return 1;
   }
-  // A second press of the keybind should not stack a second overlay.
+  // A second press of the keybind should not stack a second overlay. The
+  // tools have their own single-instance check on the control socket, and a
+  // measuring session alongside them is perfectly reasonable, so the lock is
+  // only for measuring.
   QLockFile instanceLock(
       QDir(runtime).filePath(QStringLiteral("caliper.instance")));
   instanceLock.setStaleLockTime(0);
-  if (!instanceLock.tryLock(0))
+  if (!toolsMode && !acquireInstanceLock(instanceLock))
     return 0;
 
   if (toolsMode) {
@@ -509,7 +593,7 @@ int main(int argc, char **argv) {
 
   overlay.show();
   overlay.setFocus(Qt::ActiveWindowFocusReason);
-  overlay.startCapture();
+  overlay.start();
 
   return application.exec();
 }

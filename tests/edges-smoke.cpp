@@ -7,6 +7,7 @@
 #include <QLinearGradient>
 #include <QPainter>
 #include <QStringList>
+#include <QVector>
 
 namespace {
 
@@ -75,13 +76,47 @@ bool runEdgePrimitivesSmoke(QString &error) {
     return false;
   }
 
-  if (toleranceThreshold(0) >= toleranceThreshold(100)) {
-    error = QStringLiteral("Raising tolerance did not raise the threshold");
+  // Each step must actually be a step, or two of the four would behave alike
+  // and the cycle would appear to skip one.
+  const QVector<Tolerance> steps = {Tolerance::Off, Tolerance::Low,
+                                    Tolerance::Medium, Tolerance::High};
+  for (int i = 1; i < steps.size(); ++i) {
+    if (toleranceThreshold(steps.at(i)) <= toleranceThreshold(steps.at(i - 1))) {
+      error = QStringLiteral("%1 is not looser than %2")
+                  .arg(toleranceName(steps.at(i)),
+                       toleranceName(steps.at(i - 1)));
+      return false;
+    }
+  }
+
+  // Cycling visits every step and comes back round.
+  Tolerance cycling = Tolerance::Off;
+  QVector<Tolerance> seen;
+  for (int i = 0; i < 4; ++i) {
+    cycling = nextTolerance(cycling);
+    seen.append(cycling);
+  }
+  if (seen.size() != 4 || seen.last() != Tolerance::Off) {
+    error = QStringLiteral("Cycling tolerance did not return to the start");
     return false;
   }
-  if (toleranceThreshold(-50) != toleranceThreshold(0) ||
-      toleranceThreshold(500) != toleranceThreshold(100)) {
-    error = QStringLiteral("Out-of-range tolerance was not clamped");
+  for (const Tolerance step : steps) {
+    if (!seen.contains(step)) {
+      error = QStringLiteral("Cycling skipped %1").arg(toleranceName(step));
+      return false;
+    }
+    // Names round-trip, since they are what the command line speaks.
+    bool ok = false;
+    if (toleranceFromName(toleranceName(step), &ok) != step || !ok) {
+      error = QStringLiteral("%1 did not survive a name round trip")
+                  .arg(toleranceName(step));
+      return false;
+    }
+  }
+  bool parsed = true;
+  if (toleranceFromName(QStringLiteral("wibble"), &parsed) != kDefaultTolerance ||
+      parsed) {
+    error = QStringLiteral("An unknown tolerance name was not refused");
     return false;
   }
   return true;
@@ -144,8 +179,8 @@ bool runSnapToleranceSmoke(QString &error) {
   // A gradient fill is where tolerance earns its keep: at zero the scan stops
   // inside the element, and raising it walks the drift to the real edge.
   const QImage gradient = gradientFrame();
-  const SnapResult tight = snapRect(gradient, kCard.center(), 0);
-  const SnapResult loose = snapRect(gradient, kCard.center(), 70);
+  const SnapResult tight = snapRect(gradient, kCard.center(), Tolerance::Off);
+  const SnapResult loose = snapRect(gradient, kCard.center(), Tolerance::High);
   if (tight.rect.width() >= kCard.width()) {
     error = QStringLiteral("Zero tolerance should stop inside a gradient fill, "
                            "but reported %1")
@@ -360,7 +395,7 @@ bool runEdgeGuardSmoke(QString &error) {
 
   // Scanning from the frame's own border must terminate, not walk off.
   const EdgeHit offEdge =
-      scanToEdge(frame, QPoint(0, 0), QPoint(-1, 0), toleranceThreshold(20));
+      scanToEdge(frame, QPoint(0, 0), QPoint(-1, 0), toleranceThreshold(Tolerance::Low));
   if (offEdge.found) {
     error = QStringLiteral("Scanning off the frame reported an edge");
     return false;

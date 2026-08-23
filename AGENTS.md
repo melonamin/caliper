@@ -27,6 +27,7 @@ cursor: element bounds, gaps between elements, colours, guides.
 | `src/main.cpp` | CLI, single-instance lock, signal handling, layer-shell setup |
 | `src/capture.cpp/.hpp` | Monitor discovery, frozen-frame grab, coordinate spaces |
 | `src/edges.cpp/.hpp` | Edge detection: ray scans, element snapping, bounds snapping |
+| `src/live.cpp/.hpp` | The screen tile live measuring reads, and when to refetch it |
 | `src/loupe.cpp/.hpp` | Magnifier, colour sampling, and its placement |
 | `src/measure.cpp/.hpp` | Units and how a measurement is worded |
 | `src/overlay.cpp/.hpp` | The frozen measuring surface: input, modes, painting |
@@ -122,6 +123,16 @@ hyprctl layers | grep caliper
 - **Keep persistent-tool logic in `tools.cpp`, not `persistent.cpp`.** Only
   the app links LayerShellQt; the smoke suite reaches the same drawing and
   command handling through `tools.cpp` without needing a compositor.
+- **Measuring is live, not frozen.** The overlay is transparent and reads a
+  tile of pixels around the cursor on demand; `F` freezes. Anything that
+  measures must go through `pixelsAround` or `pixelsCovering` so both paths
+  stay identical. A scan that runs off the tile is out of pixels, not
+  finished — `snapAt` reads the whole screen and asks again.
+- **`paintEverything` is the only paint path.** The widget and the headless
+  render both call it. Keeping two lists in step by hand already failed once:
+  the key card drew on screen but was missing from the render.
+- **Guides are one concept.** Measuring and the tools share `Session.guides` in
+  layout coordinates through the session file. Do not add a second store.
 - **A stale `HYPRLAND_INSTANCE_SIGNATURE` is the usual reason nothing works.**
   A terminal that outlives a Hyprland restart keeps the signature it started
   with, and the dead instance leaves its socket *file* on disk, so existence

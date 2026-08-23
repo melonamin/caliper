@@ -3,6 +3,9 @@
 
 #include <QImage>
 #include <QPoint>
+#include <QString>
+
+#include <cstdint>
 #include <QRect>
 
 #include <Qt>
@@ -21,17 +24,23 @@
 [[nodiscard]] int channelDelta(QRgb a, QRgb b);
 
 /**
- * Maps the user-facing 0..100 tolerance onto a channel-delta threshold.
+ * How much colour variation still counts as one surface. Raising it walks past
+ * shading, gradients and drop shadows to stop only at hard edges; lowering it
+ * catches faint boundaries at the cost of stopping early on textured content.
  *
- * Tolerance is "how much variation still counts as the same surface": raising
- * it walks past shading, gradients, and drop shadows to stop only at hard
- * edges. Lowering it catches faint boundaries at the cost of stopping early on
- * textured content.
+ * Four named steps rather than a number: the difference between 20 and 25 is
+ * not something anyone can see, and cycling one key beats nudging a slider.
  */
-[[nodiscard]] int toleranceThreshold(int tolerance);
+enum class Tolerance : std::uint8_t { Off, Low, Medium, High };
 
-/** The default tolerance, used until the user changes it. */
-inline constexpr int kDefaultTolerance = 20;
+[[nodiscard]] int toleranceThreshold(Tolerance tolerance);
+[[nodiscard]] QString toleranceName(Tolerance tolerance);
+/** The next step when cycling, wrapping back to Off. */
+[[nodiscard]] Tolerance nextTolerance(Tolerance tolerance);
+/** Parses a name for the command line; falls back to the default. */
+[[nodiscard]] Tolerance toleranceFromName(const QString &name, bool *ok = nullptr);
+
+inline constexpr Tolerance kDefaultTolerance = Tolerance::Low;
 
 struct EdgeHit {
   /** Coordinate along the scan axis of the last pixel matching the origin. */
@@ -73,7 +82,7 @@ struct SnapResult {
  * what hovering reports: the extent of the surface the cursor is sitting on.
  */
 [[nodiscard]] SnapResult snapRect(const QImage &frame, QPoint seed,
-                                  int tolerance);
+                                  Tolerance tolerance);
 
 struct GapResult {
   bool valid = false;
@@ -99,7 +108,7 @@ struct GapResult {
  * comparison against the element's own fill.
  */
 [[nodiscard]] GapResult measureGaps(const QImage &frame, const QRect &element,
-                                    int tolerance);
+                                    Tolerance tolerance);
 
 /**
  * Moves a point onto the nearest edge within `radius` along one axis, leaving
@@ -108,7 +117,7 @@ struct GapResult {
  */
 [[nodiscard]] QPoint snapEndpoint(const QImage &frame, QPoint point,
                                   Qt::Orientation axis, int radius,
-                                  int tolerance);
+                                  Tolerance tolerance);
 
 /**
  * Shrinks a roughly drawn rectangle onto the object inside it, side by side,
@@ -116,4 +125,4 @@ struct GapResult {
  * This is what dragging a loose box around something reports.
  */
 [[nodiscard]] SnapResult snapToBounds(const QImage &frame, const QRect &loose,
-                                      int tolerance);
+                                      Tolerance tolerance);

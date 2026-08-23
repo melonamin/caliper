@@ -3,10 +3,11 @@
 
 #include "capture.hpp"
 #include "edges.hpp"
+#include "live.hpp"
 #include "loupe.hpp"
 #include "measure.hpp"
+#include "session.hpp"
 
-#include <QFutureWatcher>
 #include <QPointF>
 #include <QRectF>
 #include <QVector>
@@ -36,11 +37,18 @@ signals:
 
 public:
   /**
-   * Starts the pixel grab in the background. The overlay is already mapped and
-   * interactive while it runs, showing a waiting state. Call once, before
+   * Seeds the cursor and takes the first look at the screen. Call once, before
    * entering the event loop.
    */
-  void startCapture();
+  void start();
+
+  /**
+   * Whether the screen has been frozen. Measuring happens over the live screen
+   * by default; freezing is for content that will not hold still.
+   */
+  [[nodiscard]] bool frozen() const { return !capture_.source.isNull(); }
+  /** Freezes or thaws, capturing the whole monitor on the way in. */
+  void setFrozen(bool frozen);
 
   [[nodiscard]] const CaptureData &captureData() const { return capture_; }
   /** Cursor position in widget (logical) coordinates. */
@@ -62,12 +70,16 @@ public:
   [[nodiscard]] QColor currentColor() const;
   [[nodiscard]] bool loupeShown() const { return showLoupe_; }
   [[nodiscard]] bool crosshairShown() const { return showCrosshair_; }
+  [[nodiscard]] bool keysShown() const { return showKeys_; }
   [[nodiscard]] ColorVision colorVision() const { return colorVision_; }
   /** Measurements kept on screen by Space, in the order they were pinned. */
   [[nodiscard]] QVector<SnapResult> pinned() const { return pinned_; }
-  /** Guide positions in device pixels. */
-  [[nodiscard]] QVector<int> verticalGuides() const { return verticalGuides_; }
-  [[nodiscard]] QVector<int> horizontalGuides() const { return horizontalGuides_; }
+  /**
+   * Guides are the same objects the persistent tools show, stored in layout
+   * coordinates and shared through the session file. A guide dropped while
+   * measuring is still there afterwards, and the other way round.
+   */
+  [[nodiscard]] QVector<Guide> guides() const { return session_.guides; }
   /** True when anything at all has been put on the frame. */
   [[nodiscard]] bool hasMarks() const;
   /** Every measurement on screen, as the text Enter copies. */
@@ -76,10 +88,9 @@ public:
   [[nodiscard]] QImage renderAnnotated();
   /** The last thing copied, for reporting and for tests. */
   [[nodiscard]] QString lastCopied() const { return lastCopied_; }
-  [[nodiscard]] int tolerance() const { return tolerance_; }
-  void setTolerance(int tolerance);
+  [[nodiscard]] Tolerance tolerance() const { return tolerance_; }
+  void setTolerance(Tolerance tolerance);
   [[nodiscard]] Unit unit() const { return unit_; }
-  [[nodiscard]] bool busy() const { return busy_; }
   [[nodiscard]] QString status() const { return status_; }
   /** The text of the measurement on show, or empty when there is none. */
   [[nodiscard]] QString currentMeasurement() const;
@@ -96,13 +107,24 @@ protected:
   void wheelEvent(QWheelEvent *event) override;
 
 private:
-  struct CaptureJob {
-    bool ok = false;
-    CaptureData capture;
-    QString error;
-  };
-
   void seedCursorFromPointer();
+  /**
+   * Pixels covering the cursor, and the device coordinate of their top-left.
+   * Frozen sessions read the captured frame; live ones read a tile fetched on
+   * demand. Everything that measures goes through here so neither path is a
+   * special case.
+   */
+  [[nodiscard]] bool pixelsAround(QPoint deviceCursor, QImage &image,
+                                  QPoint &origin);
+  /** Pixels covering a whole rect, widening the grab when it exceeds a tile. */
+  [[nodiscard]] bool pixelsCovering(const QRect &deviceRect, QImage &image,
+                                    QPoint &origin);
+  /**
+   * Measures at a point, reading more of the screen when the first look was
+   * not enough. A live session holds only a tile, and an element larger than
+   * that would otherwise be reported as unbounded.
+   */
+  [[nodiscard]] SnapResult snapAt(QPoint deviceCursor);
   void updateHover();
   void updateGaps();
   /** The axis a ruler is measuring along, from its dominant direction. */
@@ -115,6 +137,9 @@ private:
   [[nodiscard]] QRect deviceRectFor(const QRectF &logicalRect) const;
   [[nodiscard]] QString hintText() const;
 
+  /** Everything the overlay shows, in one place so the widget and the
+   * headless render can never drift apart. */
+  void paintEverything(QPainter &painter);
   void paintFrozenFrame(QPainter &painter);
   /** Every mark that belongs in an exported image, in draw order. */
   void paintMarks(QPainter &painter, const QRectF &bounds);
@@ -128,6 +153,8 @@ private:
   void paintLoupePanel(QPainter &painter);
   void copyColor(bool asRgb);
   void addGuide(Qt::Orientation orientation);
+  /** Writes guides to the session file and tells any running tools. */
+  void persistGuides();
   void pinCurrent();
   void clearMarks();
   void copySummary();
@@ -135,7 +162,8 @@ private:
   void paintDimensions(QPainter &painter, const QRectF &box,
                        const QRect &deviceRect, const QRectF &bounds);
   void paintHint(QPainter &painter);
-  void paintWaiting(QPainter &painter);
+  /** The full key list, shown on demand rather than crowding the screen. */
+  void paintKeyCard(QPainter &painter);
   void setStatus(QString status);
 
   CaptureData capture_;
@@ -154,15 +182,14 @@ private:
   GapResult gaps_;
   bool showLoupe_ = false;
   bool showCrosshair_ = false;
+  bool showKeys_ = false;
   ColorVision colorVision_ = ColorVision::Normal;
   QVector<SnapResult> pinned_;
-  QVector<int> verticalGuides_;
-  QVector<int> horizontalGuides_;
+  Session session_;
   QString lastCopied_;
-  int tolerance_ = kDefaultTolerance;
+  Tolerance tolerance_ = kDefaultTolerance;
   Unit unit_ = Unit::DevicePixels;
-  bool busy_ = false;
-  bool captureStarted_ = false;
+  bool started_ = false;
   QString status_;
-  QFutureWatcher<CaptureJob> captureWatcher_;
+  LiveCapture live_;
 };

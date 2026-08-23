@@ -8,9 +8,9 @@ CLANG_TIDY ?= clang-tidy
 CLAZY ?= clazy-standalone
 
 LINT_SOURCES := \
-	src/main.cpp src/capture.cpp src/control.cpp src/edges.cpp src/loupe.cpp src/measure.cpp src/overlay.cpp src/persistent.cpp src/session.cpp src/tools.cpp src/theme.cpp \
+	src/main.cpp src/capture.cpp src/control.cpp src/edges.cpp src/live.cpp src/loupe.cpp src/measure.cpp src/overlay.cpp src/persistent.cpp src/session.cpp src/tools.cpp src/theme.cpp \
 	tests/smoke-main.cpp tests/synthetic.cpp tests/capture-smoke.cpp \
-	tests/control-smoke.cpp tests/edges-smoke.cpp tests/loupe-smoke.cpp tests/measure-smoke.cpp tests/session-smoke.cpp tests/tools-smoke.cpp \
+	tests/control-smoke.cpp tests/edges-smoke.cpp tests/live-smoke.cpp tests/loupe-smoke.cpp tests/measure-smoke.cpp tests/session-smoke.cpp tests/tools-smoke.cpp \
 	tests/overlay-smoke.cpp
 # Starts from omasnap's list, minus four checks that argue with deliberate
 # choices here: CaptureData is an aggregate on purpose, ensurePrivateDirectory

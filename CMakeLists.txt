@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(caliper VERSION 0.2.0 LANGUAGES CXX)
+project(caliper VERSION 0.3.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 set(CMAKE_AUTOMOC ON)
 # clang-tidy and clazy in `make check` both read this database.
@@ -17,6 +17,8 @@ set(CALIPER_CORE_SOURCES
   src/control.hpp
   src/edges.cpp
   src/edges.hpp
+  src/live.cpp
+  src/live.hpp
   src/loupe.cpp
   src/loupe.hpp
   src/measure.cpp
@@ -62,6 +64,8 @@ qt_add_executable(caliper-smoke
   tests/control-smoke.hpp
   tests/edges-smoke.cpp
   tests/edges-smoke.hpp
+  tests/live-smoke.cpp
+  tests/live-smoke.hpp
   tests/loupe-smoke.cpp
   tests/loupe-smoke.hpp
   tests/measure-smoke.cpp

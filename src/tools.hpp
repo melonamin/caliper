@@ -160,6 +160,8 @@ struct CommandOutcome {
   QJsonObject reply;
   Session session;
   bool sessionChanged = false;
+  /** Set when the session was re-read from disk rather than edited. */
+  bool reloaded = false;
   bool editingRequested = false;
   bool editingValue = false;
   bool quitRequested = false;

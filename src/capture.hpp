@@ -57,6 +57,17 @@ struct CaptureData {
 [[nodiscard]] bool captureMonitorPixels(const MonitorInfo &monitor,
                                         CaptureData &capture, QString &error);
 
+/**
+ * Captures one rectangle of a monitor, in that monitor's device pixels.
+ *
+ * A whole 5K frame costs about 80ms; a few hundred pixels square costs about
+ * 25, most of which is the round trip rather than the pixels. Measuring a live
+ * screen therefore grabs a tile around the cursor rather than everything.
+ */
+[[nodiscard]] bool captureMonitorRegion(const MonitorInfo &monitor,
+                                        const QRect &deviceRect, QImage &image,
+                                        QString &error);
+
 /** Convenience: probes the focused monitor, then captures its pixels. */
 [[nodiscard]] bool captureFocusedMonitor(CaptureData &capture, QString &error);
 

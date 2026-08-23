@@ -150,15 +150,26 @@ bool parseMonitor(const QByteArray &json, MonitorInfo &monitor,
 } // namespace
 
 qreal CaptureData::deviceScaleX() const {
-  if (source.isNull() || monitor.geometry.width() <= 0)
+  if (monitor.geometry.width() <= 0)
     return 1.0;
-  return static_cast<qreal>(source.width()) / monitor.geometry.width();
+  // Measured from the frame when there is one, since that is the ground truth
+  // for anything counted in its pixels. Live measuring holds only a tile, so
+  // the monitor's own resolution answers instead.
+  const int devicePixels =
+      !source.isNull() ? source.width() : monitor.pixelSize.width();
+  if (devicePixels <= 0)
+    return 1.0;
+  return static_cast<qreal>(devicePixels) / monitor.geometry.width();
 }
 
 qreal CaptureData::deviceScaleY() const {
-  if (source.isNull() || monitor.geometry.height() <= 0)
+  if (monitor.geometry.height() <= 0)
     return 1.0;
-  return static_cast<qreal>(source.height()) / monitor.geometry.height();
+  const int devicePixels =
+      !source.isNull() ? source.height() : monitor.pixelSize.height();
+  if (devicePixels <= 0)
+    return 1.0;
+  return static_cast<qreal>(devicePixels) / monitor.geometry.height();
 }
 
 QPointF CaptureData::toDevice(const QPointF &logical) const {
@@ -356,6 +367,53 @@ bool captureMonitorPixels(const MonitorInfo &monitor, CaptureData &capture,
     error = QStringLiteral("Could not prepare the frozen frame");
     return false;
   }
+  return true;
+}
+
+bool captureMonitorRegion(const MonitorInfo &monitor, const QRect &deviceRect,
+                          QImage &image, QString &error) {
+  if (deviceRect.isEmpty()) {
+    error = QStringLiteral("Nothing to capture");
+    return false;
+  }
+  const qreal scale = std::max<qreal>(monitor.scale, 0.01);
+
+  // grim takes layout coordinates; the rect arrives in the monitor's device
+  // pixels, so it is divided back down and offset by where the monitor sits.
+  const QRect logical(
+      monitor.geometry.x() + qRound(deviceRect.x() / scale),
+      monitor.geometry.y() + qRound(deviceRect.y() / scale),
+      qRound(deviceRect.width() / scale), qRound(deviceRect.height() / scale));
+  if (logical.isEmpty()) {
+    error = QStringLiteral("Region is smaller than one logical pixel");
+    return false;
+  }
+
+  const QString geometry = QStringLiteral("%1,%2 %3x%4")
+                               .arg(logical.x())
+                               .arg(logical.y())
+                               .arg(logical.width())
+                               .arg(logical.height());
+  const qsizetype expectedBytes =
+      static_cast<qsizetype>(deviceRect.width()) * deviceRect.height() * 3 + 64;
+  const ProcessResult grim = runStreamingProcess(
+      QStringLiteral("grim"),
+      {QStringLiteral("-t"), QStringLiteral("ppm"), QStringLiteral("-s"),
+       QString::number(scale, 'g', 8), QStringLiteral("-g"), geometry,
+       QStringLiteral("-")},
+      expectedBytes, 4000);
+
+  if (!grim.finished || grim.exitCode != 0) {
+    error = QStringLiteral("Region capture failed: %1")
+                .arg(QString::fromUtf8(grim.error).trimmed());
+    return false;
+  }
+  if (!image.loadFromData(grim.output, "PPM")) {
+    error = QStringLiteral("Region capture failed: could not decode %1 bytes")
+                .arg(grim.output.size());
+    return false;
+  }
+  image = image.convertToFormat(QImage::Format_RGB32);
   return true;
 }
 

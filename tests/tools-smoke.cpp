@@ -631,6 +631,142 @@ bool runScreenTemplateSmoke(QString &error) {
   return true;
 }
 
+bool runControlPanelSmoke(QString &error) {
+  QVector<PanelButton> buttons = panelButtons();
+  if (buttons.size() < 6) {
+    error = QStringLiteral("The panel offers only %1 buttons")
+                .arg(buttons.size());
+    return false;
+  }
+
+  // Every button must name a command the session actually understands, or the
+  // panel would be a row of things that quietly do nothing.
+  CommandContext context;
+  context.cursor = QPoint(500, 500);
+  for (const PanelButton &button : buttons) {
+    if (button.label.isEmpty()) {
+      error = QStringLiteral("A panel button has no label");
+      return false;
+    }
+    if (button.command == QStringLiteral("screens-menu") ||
+        button.command == QStringLiteral("tools-menu"))
+      continue;
+    QJsonObject command{{QStringLiteral("command"), button.command}};
+    if (!button.argument.isEmpty()) {
+      command[QStringLiteral("orientation")] = button.argument;
+      command[QStringLiteral("name")] = button.argument;
+    }
+    const CommandOutcome outcome =
+        applySessionCommand(Session{}, command, context);
+    if (!outcome.reply.value(QStringLiteral("ok")).toBool()) {
+      error = QStringLiteral("Panel button \"%1\" sends a command the session "
+                             "rejects: %2")
+                  .arg(button.label,
+                       outcome.reply.value(QStringLiteral("error")).toString());
+      return false;
+    }
+  }
+
+  const QSizeF size = layoutPanel(buttons);
+  if (size.width() <= 0 || size.height() <= 0) {
+    error = QStringLiteral("The panel laid out to nothing");
+    return false;
+  }
+
+  // Buttons must sit below the title bar, inside the panel, and not overlap —
+  // an overlap would make one of them unclickable.
+  for (int i = 0; i < buttons.size(); ++i) {
+    const QRectF rect = buttons.at(i).rect;
+    if (rect.top() < kPanelTitleHeight) {
+      error = QStringLiteral("Button %1 overlaps the title bar").arg(i);
+      return false;
+    }
+    if (rect.right() > size.width() || rect.bottom() > size.height()) {
+      error = QStringLiteral("Button %1 falls outside the panel").arg(i);
+      return false;
+    }
+    for (int j = i + 1; j < buttons.size(); ++j) {
+      if (rect.intersects(buttons.at(j).rect)) {
+        error = QStringLiteral("Buttons %1 and %2 overlap").arg(i).arg(j);
+        return false;
+      }
+    }
+  }
+
+  // Hit-testing finds each button by its own middle, and nothing in the title
+  // bar, which is reserved for dragging the panel.
+  for (int i = 0; i < buttons.size(); ++i) {
+    if (panelButtonAt(buttons, buttons.at(i).rect.center()) != i) {
+      error = QStringLiteral("Button %1 was not found at its own centre").arg(i);
+      return false;
+    }
+  }
+  if (panelButtonAt(buttons, QPointF(kPanelWidth / 2, kPanelTitleHeight / 2)) !=
+      -1) {
+    error = QStringLiteral("The title bar reported a button, so the panel "
+                           "could not be dragged");
+    return false;
+  }
+  if (panelButtonAt(buttons, QPointF(-10, -10)) != -1) {
+    error = QStringLiteral("A point outside the panel found a button");
+    return false;
+  }
+
+  // The screen list is reachable and offers a way back.
+  QVector<PanelButton> screens = screenPanelButtons();
+  if (screens.size() != screenTemplates().size() + 1) {
+    error = QStringLiteral("The screen list has %1 entries for %2 templates")
+                .arg(screens.size())
+                .arg(screenTemplates().size());
+    return false;
+  }
+  if (screens.last().command != QStringLiteral("tools-menu")) {
+    error = QStringLiteral("The screen list has no way back");
+    return false;
+  }
+  layoutPanel(screens);
+  if (panelButtonAt(screens, screens.at(0).rect.center()) != 0) {
+    error = QStringLiteral("The screen list does not hit-test");
+    return false;
+  }
+
+  // Repeated additions must not land on top of one another: two clicks that
+  // produce one visible item read as a broken button.
+  if (cascadeOffset(0) != QPoint(0, 0)) {
+    error = QStringLiteral("The first item was offset from where it belongs");
+    return false;
+  }
+  if (cascadeOffset(1) == cascadeOffset(0) ||
+      cascadeOffset(2) == cascadeOffset(1)) {
+    error = QStringLiteral("Successive items were not cascaded");
+    return false;
+  }
+  // The cascade has to wrap, or a long session walks items off the screen.
+  int furthest = 0;
+  for (int i = 0; i < 200; ++i)
+    furthest = std::max(furthest, cascadeOffset(i).x());
+  if (furthest > 400) {
+    error = QStringLiteral("The cascade reaches %1px and never wraps")
+                .arg(furthest);
+    return false;
+  }
+  if (cascadeOffset(-5) != QPoint(0, 0)) {
+    error = QStringLiteral("A negative count produced an offset");
+    return false;
+  }
+
+  bool opensScreens = false;
+  for (const PanelButton &button : panelButtons()) {
+    if (button.command == QStringLiteral("screens-menu"))
+      opensScreens = true;
+  }
+  if (!opensScreens) {
+    error = QStringLiteral("Nothing on the panel opens the screen list");
+    return false;
+  }
+  return true;
+}
+
 bool runSessionCommandSmoke(QString &error) {
   CommandContext context;
   context.cursor = QPoint(1234, 567);

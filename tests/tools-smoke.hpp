@@ -21,5 +21,8 @@
 /** Checks device templates resolve, draw, and centre on the pointer. */
 [[nodiscard]] bool runScreenTemplateSmoke(QString &error);
 
+/** Checks the control panel's layout, hit-testing and button wiring. */
+[[nodiscard]] bool runControlPanelSmoke(QString &error);
+
 /** Checks every control command's effect and reply. */
 [[nodiscard]] bool runSessionCommandSmoke(QString &error);

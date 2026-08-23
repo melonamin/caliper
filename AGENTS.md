@@ -32,7 +32,7 @@ cursor: element bounds, gaps between elements, colours, guides.
 | `src/overlay.cpp/.hpp` | The frozen measuring surface: input, modes, painting |
 | `src/session.cpp/.hpp` | Persistent items and their on-disk form |
 | `src/tools.cpp/.hpp` | Persistent-tool drawing and commands, window-free |
-| `src/persistent.cpp/.hpp` | The click-through and edit layer surfaces |
+| `src/persistent.cpp/.hpp` | The click-through surface, the edit surface, and the control panel |
 | `src/control.cpp/.hpp` | The control socket a running instance listens on |
 | `src/theme.cpp/.hpp` | Palette read from the Omarchy theme, fonts, label chips |
 | `tests/synthetic.cpp/.hpp` | Synthetic captures with known geometry, for compositor-free tests |

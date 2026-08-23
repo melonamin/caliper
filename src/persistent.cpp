@@ -8,6 +8,8 @@
 #include <LayerShellQt/Window>
 
 #include <QGuiApplication>
+#include <QFontMetricsF>
+#include <QMargins>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -93,8 +95,8 @@ namespace {
  */
 class EditSurface final : public QWidget {
 public:
-  EditSurface(QScreen *screen, PersistentOverlay *owner)
-      : owner_(owner) {
+  EditSurface(QScreen *screen, PersistentOverlay *owner, bool primary)
+      : owner_(owner), primary_(primary) {
     monitorGeometry_ = screen ? screen->geometry() : QRect();
     setAttribute(Qt::WA_TranslucentBackground, true);
     setMouseTracking(true);
@@ -118,13 +120,34 @@ protected:
     painter.fillRect(rect(), QColor(0, 0, 0, 28));
     paintSession(painter, session_, monitorGeometry_, hovered_);
 
-    const QRectF bounds(rect());
-    theme::paintLabel(
-        painter,
-        QStringLiteral("Editing — drag to move, G cycles a frame's grid, "
-                       "Delete removes, Esc done"),
-        QPointF(bounds.center().x(), bounds.top() + 30.0),
-        theme::Anchor::Centered, bounds);
+    if (!primary_)
+      return;
+    // The same keys the panel offers, spelled out, so edit mode is not a
+    // guessing game either.
+    const QVector<PaletteRow> rows = paletteRows();
+    const QFontMetricsF metrics(theme::hintFont());
+    const qreal rowHeight = metrics.height() + 4.0;
+    qreal widest = 0;
+    for (const PaletteRow &row : rows)
+      widest = std::max(widest, metrics.horizontalAdvance(row.action));
+
+    const QRectF card(28, 60, widest + 96,
+                      static_cast<qreal>(rows.size()) * rowHeight + 20);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(QPen(theme::accent(), 1.0));
+    painter.setBrush(theme::labelBackground());
+    painter.drawRoundedRect(card, 6.0, 6.0);
+    painter.setFont(theme::hintFont());
+    qreal y = card.top() + 10.0;
+    for (const PaletteRow &row : rows) {
+      painter.setPen(theme::accent());
+      painter.drawText(QRectF(card.left() + 12, y, 56, rowHeight),
+                       Qt::AlignVCenter | Qt::AlignLeft, row.key);
+      painter.setPen(theme::labelText());
+      painter.drawText(QRectF(card.left() + 76, y, card.width() - 88, rowHeight),
+                       Qt::AlignVCenter | Qt::AlignLeft, row.action);
+      y += rowHeight;
+    }
   }
 
   void mouseMoveEvent(QMouseEvent *event) override {
@@ -146,6 +169,7 @@ protected:
       update();
       return;
     }
+    cursorLayout_ = layoutPoint;
     hovered_ = guideNear(session_, layoutPoint, kGuideGrabRadius);
     hoveredFrame_ = frameHitTest(session_, layoutPoint, kGuideGrabRadius).index;
     update();
@@ -170,6 +194,12 @@ protected:
   }
 
   void keyPressEvent(QKeyEvent *event) override {
+    // A held key repeats, and every repeat would add another item. One press
+    // is one thing.
+    if (event->isAutoRepeat()) {
+      event->accept();
+      return;
+    }
     if (event->key() == Qt::Key_Escape) {
       event->accept();
       owner_->handleCommand(
@@ -192,6 +222,45 @@ protected:
       update();
       return;
     }
+    // Adding from the keyboard puts things where the pointer is, which is the
+    // whole advantage of edit mode over the panel.
+    const auto addAt = [this](const QJsonObject &command) {
+      owner_->handleCommand(command);
+      session_ = owner_->session();
+      update();
+    };
+    if (event->key() == Qt::Key_V || event->key() == Qt::Key_H) {
+      event->accept();
+      addAt({{QStringLiteral("command"), QStringLiteral("guide")},
+             {QStringLiteral("orientation"),
+              event->key() == Qt::Key_V ? QStringLiteral("vertical")
+                                        : QStringLiteral("horizontal")},
+             {QStringLiteral("position"),
+              event->key() == Qt::Key_V ? cursorLayout_.x() : cursorLayout_.y()}});
+      return;
+    }
+    if (event->key() == Qt::Key_F) {
+      event->accept();
+      addAt({{QStringLiteral("command"), QStringLiteral("frame")},
+             {QStringLiteral("x"), cursorLayout_.x() - 240},
+             {QStringLiteral("y"), cursorLayout_.y() - 160},
+             {QStringLiteral("width"), 480},
+             {QStringLiteral("height"), 320}});
+      return;
+    }
+    if (event->key() == Qt::Key_R) {
+      event->accept();
+      addAt({{QStringLiteral("command"), QStringLiteral("ruler")},
+             {QStringLiteral("orientation"), QStringLiteral("horizontal")},
+             {QStringLiteral("x"), cursorLayout_.x()},
+             {QStringLiteral("y"), cursorLayout_.y()}});
+      return;
+    }
+    if (event->key() == Qt::Key_C) {
+      event->accept();
+      addAt({{QStringLiteral("command"), QStringLiteral("clear")}});
+      return;
+    }
     if (event->key() == Qt::Key_G) {
       event->accept();
       if (hoveredFrame_ >= 0 && hoveredFrame_ < session_.frames.size()) {
@@ -209,13 +278,151 @@ protected:
 
 private:
   PersistentOverlay *owner_ = nullptr;
+  bool primary_ = false;
   Session session_;
   QRect monitorGeometry_;
+  QPoint cursorLayout_;
   int hovered_ = -1;
   int dragging_ = -1;
   int hoveredFrame_ = -1;
   FrameHit frameDrag_;
   QPoint lastDragPoint_;
+};
+
+} // namespace
+
+namespace {
+
+/**
+ * The floating control panel. Unlike the tool surface it accepts input, but it
+ * is small, so everything around it stays click-through. This is the only part
+ * of the tools that is discoverable without reading the manual.
+ */
+class ControlPanel final : public QWidget {
+public:
+  ControlPanel(QScreen *screen, PersistentOverlay *owner)
+      : owner_(owner), screen_(screen) {
+    setAttribute(Qt::WA_TranslucentBackground, true);
+    setMouseTracking(true);
+    rebuild();
+
+    winId();
+    if (QWindow *window = windowHandle()) {
+      if (LayerShellQt::Window *layer = LayerShellQt::Window::get(window)) {
+        layer->setScope(QStringLiteral("caliper-panel"));
+        layer->setScreen(screen);
+        layer->setLayer(LayerShellQt::Window::LayerOverlay);
+        LayerShellQt::Window::Anchors anchors;
+        anchors.setFlag(LayerShellQt::Window::AnchorTop);
+        anchors.setFlag(LayerShellQt::Window::AnchorLeft);
+        layer->setAnchors(anchors);
+        layer->setExclusiveZone(0);
+        // On demand, so the panel can be clicked without taking the keyboard
+        // away from whatever the user is actually working in.
+        layer->setKeyboardInteractivity(
+            LayerShellQt::Window::KeyboardInteractivityOnDemand);
+        layer->setMargins(margins_);
+      }
+    }
+  }
+
+  void rebuild() {
+    buttons_ = owner_->screensMenuOpen() ? screenPanelButtons() : panelButtons();
+    const QSizeF size = layoutPanel(buttons_);
+    setFixedSize(size.toSize());
+    update();
+  }
+
+  void setMargins(const QMargins &margins) {
+    margins_ = margins;
+    if (QWindow *window = windowHandle()) {
+      if (LayerShellQt::Window *layer = LayerShellQt::Window::get(window))
+        layer->setMargins(margins_);
+    }
+  }
+
+  [[nodiscard]] QMargins margins() const { return margins_; }
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    const QRectF body(0, 0, width(), height());
+    painter.setPen(QPen(theme::accent(), 1.0));
+    painter.setBrush(theme::labelBackground());
+    painter.drawRoundedRect(body.adjusted(0.5, 0.5, -0.5, -0.5), 6.0, 6.0);
+
+    painter.setPen(theme::labelText());
+    const QFont title = theme::labelFont();
+    painter.setFont(title);
+    painter.drawText(QRectF(0, 0, width(), kPanelTitleHeight),
+                     Qt::AlignCenter,
+                     owner_->screensMenuOpen() ? QStringLiteral("Screen size")
+                                               : QStringLiteral("Caliper"));
+
+    painter.setFont(theme::hintFont());
+    for (int i = 0; i < buttons_.size(); ++i) {
+      const PanelButton &button = buttons_.at(i);
+      const bool active = i == hovered_;
+      painter.setPen(Qt::NoPen);
+      painter.setBrush(active ? theme::accentSoft() : QColor(Qt::transparent));
+      painter.drawRoundedRect(button.rect, 4.0, 4.0);
+      painter.setPen(active ? theme::accent() : theme::labelText());
+      painter.drawText(button.rect.adjusted(8, 0, -8, 0),
+                       Qt::AlignVCenter | Qt::AlignLeft, button.label);
+    }
+  }
+
+  void mouseMoveEvent(QMouseEvent *event) override {
+    if (dragging_) {
+      // Layer-shell surfaces are placed by margin, not by moving a window.
+      const QPoint delta = event->globalPosition().toPoint() - dragOrigin_;
+      setMargins(QMargins(std::max(0, dragStartMargins_.left() + delta.x()),
+                          std::max(0, dragStartMargins_.top() + delta.y()), 0, 0));
+      return;
+    }
+    const int was = hovered_;
+    hovered_ = panelButtonAt(buttons_, event->position());
+    if (was != hovered_)
+      update();
+  }
+
+  void leaveEvent(QEvent *) override {
+    hovered_ = -1;
+    update();
+  }
+
+  void mousePressEvent(QMouseEvent *event) override {
+    event->accept();
+    if (event->position().y() < kPanelTitleHeight) {
+      dragging_ = true;
+      dragOrigin_ = event->globalPosition().toPoint();
+      dragStartMargins_ = margins_;
+      return;
+    }
+    pressed_ = panelButtonAt(buttons_, event->position());
+  }
+
+  void mouseReleaseEvent(QMouseEvent *event) override {
+    event->accept();
+    dragging_ = false;
+    const int released = panelButtonAt(buttons_, event->position());
+    if (pressed_ >= 0 && released == pressed_)
+      owner_->activatePanelButton(buttons_.at(pressed_));
+    pressed_ = -1;
+  }
+
+private:
+  PersistentOverlay *owner_ = nullptr;
+  QScreen *screen_ = nullptr;
+  QVector<PanelButton> buttons_;
+  QMargins margins_{24, 48, 0, 0};
+  int hovered_ = -1;
+  int pressed_ = -1;
+  bool dragging_ = false;
+  QPoint dragOrigin_;
+  QMargins dragStartMargins_;
 };
 
 } // namespace
@@ -230,7 +437,72 @@ bool PersistentOverlay::start(QString &error) {
           error))
     return false;
   rebuildSurfaces();
+
+  // The panel is the tools' UI; without it nothing on screen says they exist.
+  QScreen *panelScreen = QGuiApplication::primaryScreen();
+  panel_ = new ControlPanel(panelScreen, this);
+  panel_->show();
   return true;
+}
+
+void PersistentOverlay::setScreensMenu(bool open) {
+  if (screensMenu_ == open)
+    return;
+  screensMenu_ = open;
+  if (panel_)
+    static_cast<ControlPanel *>(panel_)->rebuild();
+}
+
+void PersistentOverlay::activatePanelButton(const PanelButton &button) {
+  if (button.command == QStringLiteral("screens-menu")) {
+    setScreensMenu(true);
+    return;
+  }
+  if (button.command == QStringLiteral("tools-menu")) {
+    setScreensMenu(false);
+    return;
+  }
+
+  QJsonObject command{{QStringLiteral("command"), button.command}};
+  if (button.command == QStringLiteral("guide") ||
+      button.command == QStringLiteral("ruler"))
+    command[QStringLiteral("orientation")] = button.argument;
+  if (button.command == QStringLiteral("screen"))
+    command[QStringLiteral("name")] = button.argument;
+
+  // The pointer is on the panel when a button is clicked, so anything placed
+  // "at the pointer" would land underneath it. Panel-added items go to the
+  // middle of the screen instead, where they can be seen and then dragged.
+  if (button.command != QStringLiteral("clear") &&
+      button.command != QStringLiteral("quit") &&
+      button.command != QStringLiteral("edit")) {
+    const QScreen *screen = QGuiApplication::primaryScreen();
+    const QRect geometry = screen ? screen->geometry() : QRect(0, 0, 1920, 1080);
+    // Cascade, so clicking a button twice gives two things you can tell apart
+    // rather than one hidden exactly beneath the other.
+    const int existing = static_cast<int>(
+        button.command == QStringLiteral("frame")    ? session_.frames.size()
+        : button.command == QStringLiteral("ruler")  ? session_.rulers.size()
+        : button.command == QStringLiteral("screen") ? session_.screens.size()
+                                                     : session_.guides.size());
+    const QPoint centre = geometry.center() + cascadeOffset(existing);
+    if (button.command == QStringLiteral("guide")) {
+      command[QStringLiteral("position")] =
+          button.argument == QStringLiteral("vertical") ? centre.x() : centre.y();
+    } else if (button.command == QStringLiteral("frame")) {
+      command[QStringLiteral("x")] = centre.x() - 240;
+      command[QStringLiteral("y")] = centre.y() - 160;
+      command[QStringLiteral("width")] = 480;
+      command[QStringLiteral("height")] = 320;
+    } else {
+      command[QStringLiteral("x")] = centre.x() - 300;
+      command[QStringLiteral("y")] = centre.y();
+    }
+  }
+
+  static_cast<void>(handleCommand(command));
+  if (button.command == QStringLiteral("screen"))
+    setScreensMenu(false);
 }
 
 void PersistentOverlay::rebuildSurfaces() {
@@ -272,7 +544,8 @@ void PersistentOverlay::setEditing(bool editing) {
     return;
   }
   for (QScreen *screen : QGuiApplication::screens()) {
-    auto *surface = new EditSurface(screen, this);
+    auto *surface =
+        new EditSurface(screen, this, screen == QGuiApplication::primaryScreen());
     surface->setSession(session_);
     surface->show();
     surface->setFocus(Qt::ActiveWindowFocusReason);
@@ -290,8 +563,11 @@ QJsonObject PersistentOverlay::handleCommand(const QJsonObject &command) {
       applySessionCommand(session_, command, context);
   if (outcome.sessionChanged)
     setSession(outcome.session);
-  if (outcome.editingRequested)
+  if (outcome.editingRequested) {
     setEditing(outcome.editingValue);
+    if (panel_)
+      static_cast<ControlPanel *>(panel_)->rebuild();
+  }
   if (outcome.quitRequested)
     QMetaObject::invokeMethod(qApp, &QCoreApplication::quit,
                               Qt::QueuedConnection);

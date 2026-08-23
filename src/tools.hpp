@@ -6,7 +6,9 @@
 #include <QJsonObject>
 #include <QPoint>
 #include <QRect>
+#include <QRectF>
 #include <QSize>
+#include <QSizeF>
 #include <QVector>
 
 #include <cstdint>
@@ -95,6 +97,54 @@ struct ScreenTemplate {
 
 /** Looks a template up by name, case-insensitively. Empty name if unknown. */
 [[nodiscard]] ScreenTemplate screenTemplateFor(const QString &name);
+
+/** One line of the on-screen palette: the key, and what it does. */
+struct PaletteRow {
+  QString key;
+  QString action;
+};
+
+/** The keys the edit surface responds to, listed on screen while editing. */
+[[nodiscard]] QVector<PaletteRow> paletteRows();
+
+/**
+ * A button on the floating control panel. `command` and `argument` name the
+ * control command it sends, so the panel and the CLI drive the same code.
+ */
+struct PanelButton {
+  QString label;
+  QString command;
+  QString argument;
+  /** Filled in by layoutPanel, in panel-local coordinates. */
+  QRectF rect;
+};
+
+/** The panel's buttons, in the order they are shown. */
+[[nodiscard]] QVector<PanelButton> panelButtons();
+
+/** The screen templates as panel buttons, plus a way back. */
+[[nodiscard]] QVector<PanelButton> screenPanelButtons();
+
+/** Height of the panel's draggable title bar. */
+inline constexpr qreal kPanelTitleHeight = 26.0;
+inline constexpr qreal kPanelWidth = 188.0;
+
+/**
+ * Lays buttons down the panel and returns the size it needs. Kept apart from
+ * the widget so both the layout and the hit-testing can be checked by value.
+ */
+QSizeF layoutPanel(QVector<PanelButton> &buttons, qreal width = kPanelWidth);
+
+/**
+ * How far to offset the nth item added from the panel. Panel-added items land
+ * in the middle of the screen, so without a cascade a second click would drop
+ * one exactly on top of the first and look like nothing happened.
+ */
+[[nodiscard]] QPoint cascadeOffset(int existingCount);
+
+/** Index of the button under a panel-local point, or -1. */
+[[nodiscard]] int panelButtonAt(const QVector<PanelButton> &buttons,
+                                const QPointF &local);
 
 /** What the caller knows when a command arrives. */
 struct CommandContext {

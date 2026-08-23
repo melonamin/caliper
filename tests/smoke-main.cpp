@@ -65,6 +65,7 @@ int main(int argc, char **argv) {
       {"rulers", runRulerSmoke, 108},
       {"overlay image", runOverlayImageSmoke, 109},
       {"screen templates", runScreenTemplateSmoke, 110},
+      {"control panel", runControlPanelSmoke, 112},
       {"session commands", runSessionCommandSmoke, 106},
       {"overlay render", runOverlayRenderSmoke, 72},
       {"overlay cursor", runOverlayCursorSmoke, 73},

@@ -138,6 +138,42 @@ Measuring freezes the screen. The tools below do the opposite: they float over
 your live desktop on a click-through surface, so you keep using your apps
 underneath while they stay put.
 
+`caliper tools` puts up a small floating panel — that is the whole interface.
+Click a button to drop that tool onto the screen; drag the panel's title bar to
+move it out of the way.
+
+```
+┌──────────────────────┐
+│       Caliper        │  ← drag here to move the panel
+├──────────────────────┤
+│  Vertical guide      │
+│  Horizontal guide    │
+│  Frame               │
+│  Ruler               │
+│  Screen size…        │  → opens the device list
+│  Move things         │  → edit mode: drag, resize, delete
+│  Clear all           │
+│  Close               │
+└──────────────────────┘
+```
+
+Things added from the panel land in the middle of the screen, cascading so a
+second click is never hidden under the first. **Move things** switches to edit
+mode, where a legend lists the keys and everything lands at the pointer
+instead:
+
+| Key | Does |
+|---|---|
+| `V` / `H` | Vertical / horizontal guide |
+| `F` | Frame; `G` cycles its grid |
+| `R` | Ruler |
+| drag | Move a guide, move or resize a frame |
+| `Del` | Remove whatever is under the pointer |
+| `C` | Clear everything |
+| `Esc` | Done — the tools stay on screen |
+
+Everything the panel does is also a command, for binding to keys or scripting:
+
 ```bash
 caliper tools              # start them; they persist until stopped
 caliper guide vertical     # drop a guide at the pointer
@@ -154,9 +190,8 @@ caliper overlay scale 0.5
 caliper overlay hide
 caliper screen list        # device and viewport templates
 caliper screen iphone      # outline one, centred on the pointer
-caliper edit               # drag things about; G cycles a frame's grid,
-                           # Delete removes, Esc done
-caliper clear              # remove everything
+caliper edit               # toggle edit mode
+caliper clear
 caliper status             # what is on screen, as JSON
 caliper stop
 ```
@@ -166,12 +201,10 @@ display keeps its place and a horizontal guide runs across every monitor. They
 are saved to `~/.config/caliper/session.json` and come back when you start the
 tools again.
 
-Bind the ones you use:
+One bind is enough to reach everything, since the panel is the menu:
 
 ```lua
-o.bind("SUPER + ALT + G", "Caliper: vertical guide", "caliper guide vertical")
-o.bind("SUPER + ALT + H", "Caliper: horizontal guide", "caliper guide horizontal")
-o.bind("SUPER + ALT + E", "Caliper: edit guides", "caliper edit")
+o.bind("SUPER + ALT + T", "Caliper tools", "caliper tools")
 ```
 
 ## Appearance

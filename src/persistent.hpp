@@ -52,6 +52,11 @@ public:
   /** Replaces the session and repaints. Also used by the checks. */
   void setSession(const Session &session);
   [[nodiscard]] bool editing() const { return editing_; }
+  /** Runs a panel button's command, placing new items where they can be seen. */
+  void activatePanelButton(const PanelButton &button);
+  /** Whether the panel is showing its screen-size list. */
+  [[nodiscard]] bool screensMenuOpen() const { return screensMenu_; }
+  void setScreensMenu(bool open);
 
 private:
   void rebuildSurfaces();
@@ -62,6 +67,8 @@ private:
   Session session_;
   QVector<PersistentSurface *> surfaces_;
   QVector<QWidget *> editSurfaces_;
+  QWidget *panel_ = nullptr;
+  bool screensMenu_ = false;
   ControlServer control_;
   bool editing_ = false;
 };

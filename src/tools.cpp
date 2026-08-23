@@ -93,6 +93,73 @@ QRect dragFrame(const QRect &frame, FrameHandle handle, const QPoint &delta) {
   return moved;
 }
 
+QVector<PaletteRow> paletteRows() {
+  return {{QStringLiteral("V  H"), QStringLiteral("guide, vertical or horizontal")},
+          {QStringLiteral("F"), QStringLiteral("frame at the pointer")},
+          {QStringLiteral("G"), QStringLiteral("cycle the grid on a frame")},
+          {QStringLiteral("R"), QStringLiteral("ruler from the pointer")},
+          {QStringLiteral("S"), QStringLiteral("screen size…")},
+          {QStringLiteral("drag"), QStringLiteral("move or resize")},
+          {QStringLiteral("Del"), QStringLiteral("remove what is under the pointer")},
+          {QStringLiteral("C"), QStringLiteral("clear everything")},
+          {QStringLiteral("Esc"), QStringLiteral("done — the tools stay up")}};
+}
+
+QVector<PanelButton> panelButtons() {
+  return {{QStringLiteral("Vertical guide"), QStringLiteral("guide"),
+           QStringLiteral("vertical"), {}},
+          {QStringLiteral("Horizontal guide"), QStringLiteral("guide"),
+           QStringLiteral("horizontal"), {}},
+          {QStringLiteral("Frame"), QStringLiteral("frame"), {}, {}},
+          {QStringLiteral("Ruler"), QStringLiteral("ruler"),
+           QStringLiteral("horizontal"), {}},
+          {QStringLiteral("Screen size…"), QStringLiteral("screens-menu"), {}, {}},
+          {QStringLiteral("Move things"), QStringLiteral("edit"), {}, {}},
+          {QStringLiteral("Clear all"), QStringLiteral("clear"), {}, {}},
+          {QStringLiteral("Close"), QStringLiteral("quit"), {}, {}}};
+}
+
+QVector<PanelButton> screenPanelButtons() {
+  QVector<PanelButton> buttons;
+  for (const ScreenTemplate &candidate : screenTemplates()) {
+    buttons.append({QStringLiteral("%1  %2×%3")
+                        .arg(candidate.name)
+                        .arg(candidate.size.width())
+                        .arg(candidate.size.height()),
+                    QStringLiteral("screen"), candidate.name, {}});
+  }
+  buttons.append({QStringLiteral("Back"), QStringLiteral("tools-menu"), {}, {}});
+  return buttons;
+}
+
+QSizeF layoutPanel(QVector<PanelButton> &buttons, qreal width) {
+  constexpr qreal kRowHeight = 25.0;
+  constexpr qreal kPadding = 6.0;
+  qreal y = kPanelTitleHeight + kPadding;
+  for (PanelButton &button : buttons) {
+    button.rect = QRectF(kPadding, y, width - kPadding * 2, kRowHeight);
+    y += kRowHeight + 2.0;
+  }
+  return {width, y + kPadding - 2.0};
+}
+
+QPoint cascadeOffset(int existingCount) {
+  // Steps of 24px, wrapping after eight so a long session does not walk items
+  // off the screen entirely.
+  constexpr int kStep = 24;
+  constexpr int kWrap = 8;
+  const int step = qMax(0, existingCount) % kWrap;
+  return {step * kStep, step * kStep};
+}
+
+int panelButtonAt(const QVector<PanelButton> &buttons, const QPointF &local) {
+  for (int i = 0; i < buttons.size(); ++i) {
+    if (buttons.at(i).rect.contains(local))
+      return i;
+  }
+  return -1;
+}
+
 QVector<ScreenTemplate> screenTemplates() {
   // Logical points, which is the space a responsive layout is written in. A
   // phone's physical pixel count would be two or three times these and would

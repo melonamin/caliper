@@ -24,6 +24,15 @@
 /** Checks Z toggles the loupe and the colour under the cursor is right. */
 [[nodiscard]] bool runOverlayLoupeSmoke(QString &error);
 
+/** Checks guides land on edges and report the span between them. */
+[[nodiscard]] bool runOverlayGuidesSmoke(QString &error);
+
+/** Checks Space keeps measurements and Escape clears everything at once. */
+[[nodiscard]] bool runOverlayPinsSmoke(QString &error);
+
+/** Checks the copied summary and the saved image carry what is on screen. */
+[[nodiscard]] bool runOverlayExportSmoke(QString &error);
+
 /** Checks the tolerance keys move and clamp. */
 [[nodiscard]] bool runOverlayToleranceSmoke(QString &error);
 

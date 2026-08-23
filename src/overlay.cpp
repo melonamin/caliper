@@ -192,15 +192,10 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
     event->accept();
     // Escape backs out one step at a time: it drops a held measurement first,
     // so a mis-drag does not cost the whole session.
-    if (event->key() == Qt::Key_Escape && rulerValid_) {
-      rulerValid_ = false;
-      update();
-      return;
-    }
-    if (event->key() == Qt::Key_Escape && held_.valid) {
-      held_ = {};
-      updateGaps();
-      update();
+    // Escape backs out of the marks first, so a session's work is never lost
+    // to one keystroke aimed at a single stray measurement. q always quits.
+    if (event->key() == Qt::Key_Escape && hasMarks()) {
+      clearMarks();
       return;
     }
     QCoreApplication::quit();
@@ -233,6 +228,31 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
   case Qt::Key_C:
     event->accept();
     copyColor(event->modifiers().testFlag(Qt::ShiftModifier));
+    return;
+  case Qt::Key_X:
+    event->accept();
+    showCrosshair_ = !showCrosshair_;
+    update();
+    return;
+  case Qt::Key_V:
+    event->accept();
+    addGuide(Qt::Horizontal);
+    return;
+  case Qt::Key_H:
+    event->accept();
+    addGuide(Qt::Vertical);
+    return;
+  case Qt::Key_Space:
+    event->accept();
+    pinCurrent();
+    return;
+  case Qt::Key_Return:
+  case Qt::Key_Enter:
+    event->accept();
+    if (event->modifiers().testFlag(Qt::ShiftModifier))
+      saveAnnotated();
+    else
+      copySummary();
     return;
   default:
     break;
@@ -335,12 +355,19 @@ void CaliperOverlay::paintEvent(QPaintEvent *) {
     paintWaiting(painter);
   } else {
     paintDragRect(painter);
-    paintMeasurement(painter);
-    paintGaps(painter);
-    paintRuler(painter);
+    paintMarks(painter, QRectF(rect()));
     paintLoupePanel(painter);
   }
   paintHint(painter);
+}
+
+void CaliperOverlay::paintMarks(QPainter &painter, const QRectF &bounds) {
+  paintCrosshair(painter, bounds);
+  paintGuides(painter, bounds);
+  paintPins(painter, bounds);
+  paintMeasurement(painter, bounds);
+  paintGaps(painter, bounds);
+  paintRuler(painter, bounds);
 }
 
 void CaliperOverlay::paintFrozenFrame(QPainter &painter) {
@@ -367,7 +394,8 @@ void CaliperOverlay::paintDragRect(QPainter &painter) {
   painter.restore();
 }
 
-void CaliperOverlay::paintMeasurement(QPainter &painter) {
+void CaliperOverlay::paintMeasurement(QPainter &painter,
+                                      const QRectF &bounds) {
   SnapResult shown = displayed();
   // While dragging, show what the drawn box would snap to, so the result is
   // visible before the button comes up.
@@ -394,12 +422,12 @@ void CaliperOverlay::paintMeasurement(QPainter &painter) {
   painter.drawRect(box.adjusted(0, 0, -1, -1));
   painter.restore();
 
-  paintDimensions(painter, box, shown.rect);
+  paintDimensions(painter, box, shown.rect, bounds);
 }
 
 void CaliperOverlay::paintDimensions(QPainter &painter, const QRectF &box,
-                                     const QRect &deviceRect) {
-  const QRectF bounds(rect());
+                                     const QRect &deviceRect,
+                                     const QRectF &bounds) {
   const QRectF reported = reportedRect(deviceRect, capture_, unit_);
   const qreal reportedWidth = unit_ == Unit::DevicePixels ? deviceRect.width()
                                                           : reported.width();
@@ -447,7 +475,8 @@ void CaliperOverlay::paintDimensions(QPainter &painter, const QRectF &box,
   }
 }
 
-void CaliperOverlay::paintRuler(QPainter &painter) {
+void CaliperOverlay::paintRuler(QPainter &painter,
+                                const QRectF &bounds) {
   const bool live = rulerDragging_;
   if (!live && !rulerValid_)
     return;
@@ -473,10 +502,10 @@ void CaliperOverlay::paintRuler(QPainter &painter) {
       reportedDistance(QPointF(rulerFrom_), QPointF(rulerTo_), capture_, unit_),
       unit_);
   theme::paintLabel(painter, text, line.center(), theme::Anchor::Centered,
-                    QRectF(rect()));
+                    bounds);
 }
 
-void CaliperOverlay::paintGaps(QPainter &painter) {
+void CaliperOverlay::paintGaps(QPainter &painter, const QRectF &bounds) {
   if (!showGaps_ || !gaps_.valid)
     return;
   const SnapResult shown = displayed();
@@ -484,7 +513,6 @@ void CaliperOverlay::paintGaps(QPainter &painter) {
     return;
 
   const QRectF box = logicalRectFor(shown.rect);
-  const QRectF bounds(rect());
   painter.save();
   painter.setRenderHint(QPainter::Antialiasing, false);
   painter.setPen(QPen(theme::accent(), 1.0, Qt::DotLine));
@@ -550,6 +578,205 @@ void CaliperOverlay::paintLoupePanel(QPainter &painter) {
   painter.restore();
 }
 
+void CaliperOverlay::paintGuides(QPainter &painter, const QRectF &bounds) {
+  if (verticalGuides_.isEmpty() && horizontalGuides_.isEmpty())
+    return;
+
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing, false);
+  painter.setPen(QPen(theme::labelMuted(), 1.0, Qt::DashLine));
+  for (const int guide : verticalGuides_) {
+    const qreal x = capture_.toLogical(QPointF(guide, 0)).x();
+    painter.drawLine(QPointF(x, bounds.top()), QPointF(x, bounds.bottom()));
+  }
+  for (const int guide : horizontalGuides_) {
+    const qreal y = capture_.toLogical(QPointF(0, guide)).y();
+    painter.drawLine(QPointF(bounds.left(), y), QPointF(bounds.right(), y));
+  }
+  painter.restore();
+
+  // The distance between neighbouring guides is the reason to drop a second
+  // one, so it is labelled without being asked for.
+  const auto labelSpans = [&](QVector<int> guides, bool horizontalAxis) {
+    std::sort(guides.begin(), guides.end());
+    for (int i = 1; i < guides.size(); ++i) {
+      const int span = guides.at(i) - guides.at(i - 1);
+      if (span <= 0)
+        continue;
+      const qreal reported = horizontalAxis
+                                 ? reportedWidth(span, capture_, unit_)
+                                 : reportedHeight(span, capture_, unit_);
+      const qreal middle =
+          horizontalAxis
+              ? capture_.toLogical(QPointF(guides.at(i - 1) + span / 2.0, 0)).x()
+              : capture_.toLogical(QPointF(0, guides.at(i - 1) + span / 2.0)).y();
+      const QPointF at = horizontalAxis
+                             ? QPointF(middle, bounds.top() + 24.0)
+                             : QPointF(bounds.left() + 34.0, middle);
+      theme::paintLabel(painter, formatLength(reported, unit_), at,
+                        theme::Anchor::Centered, bounds);
+    }
+  };
+  labelSpans(verticalGuides_, true);
+  labelSpans(horizontalGuides_, false);
+}
+
+void CaliperOverlay::paintCrosshair(QPainter &painter, const QRectF &bounds) {
+  if (!showCrosshair_)
+    return;
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing, false);
+  painter.setPen(QPen(theme::accentSoft(), 1.0));
+  painter.drawLine(QPointF(bounds.left(), cursor_.y()),
+                   QPointF(bounds.right(), cursor_.y()));
+  painter.drawLine(QPointF(cursor_.x(), bounds.top()),
+                   QPointF(cursor_.x(), bounds.bottom()));
+  painter.restore();
+}
+
+void CaliperOverlay::paintPins(QPainter &painter, const QRectF &bounds) {
+  for (const SnapResult &pin : pinned_) {
+    if (!pin.valid)
+      continue;
+    const QRectF box = logicalRectFor(pin.rect);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    // Pinned measurements are drawn without a fill, so several of them stacked
+    // do not tint the frame darker and darker.
+    painter.setPen(QPen(theme::accent(), 1.0, Qt::DashLine));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(box.adjusted(0, 0, -1, -1));
+    painter.restore();
+    theme::paintLabel(painter, formatSize(pin.rect, capture_, unit_),
+                      QPointF(box.center().x(), box.top()),
+                      theme::Anchor::Below, bounds);
+  }
+}
+
+void CaliperOverlay::addGuide(Qt::Orientation orientation) {
+  if (!capture_.hasPixels())
+    return;
+  const QPoint device = devicePointFor(cursor_);
+  // A guide that lands a pixel off the edge it was aimed at is worse than no
+  // guide, so it snaps the same way a ruler endpoint does.
+  const QPoint snapped = snapEndpoint(capture_.source, device, orientation,
+                                      kEndpointSnapRadius, tolerance_);
+  if (orientation == Qt::Horizontal) {
+    if (!verticalGuides_.contains(snapped.x()))
+      verticalGuides_.append(snapped.x());
+  } else {
+    if (!horizontalGuides_.contains(snapped.y()))
+      horizontalGuides_.append(snapped.y());
+  }
+  update();
+}
+
+void CaliperOverlay::pinCurrent() {
+  const SnapResult shown = displayed();
+  if (!shown.valid)
+    return;
+  for (const SnapResult &pin : pinned_) {
+    if (pin.rect == shown.rect)
+      return;
+  }
+  pinned_.append(shown);
+  update();
+}
+
+bool CaliperOverlay::hasMarks() const {
+  return rulerValid_ || held_.valid || !pinned_.isEmpty() ||
+         !verticalGuides_.isEmpty() || !horizontalGuides_.isEmpty();
+}
+
+void CaliperOverlay::clearMarks() {
+  rulerValid_ = false;
+  held_ = {};
+  pinned_.clear();
+  verticalGuides_.clear();
+  horizontalGuides_.clear();
+  updateGaps();
+  update();
+}
+
+QString CaliperOverlay::summaryText() const {
+  QStringList lines;
+  for (const SnapResult &pin : pinned_)
+    lines << formatSize(pin.rect, capture_, unit_);
+  const SnapResult shown = displayed();
+  if (shown.valid) {
+    const QString size = formatSize(shown.rect, capture_, unit_);
+    if (!lines.contains(size) || pinned_.isEmpty())
+      lines << size;
+  }
+  if (rulerValid_)
+    lines << QStringLiteral("distance %1").arg(currentRuler());
+  if (showGaps_ && gaps_.valid) {
+    QStringList sides;
+    if (gaps_.leftFound)
+      sides << QStringLiteral("left %1")
+                   .arg(formatLength(reportedWidth(gaps_.left, capture_, unit_), unit_));
+    if (gaps_.rightFound)
+      sides << QStringLiteral("right %1")
+                   .arg(formatLength(reportedWidth(gaps_.right, capture_, unit_), unit_));
+    if (gaps_.topFound)
+      sides << QStringLiteral("top %1")
+                   .arg(formatLength(reportedHeight(gaps_.top, capture_, unit_), unit_));
+    if (gaps_.bottomFound)
+      sides << QStringLiteral("bottom %1")
+                   .arg(formatLength(reportedHeight(gaps_.bottom, capture_, unit_), unit_));
+    if (!sides.isEmpty())
+      lines << QStringLiteral("gaps %1").arg(sides.join(QStringLiteral(", ")));
+  }
+  QVector<int> vertical = verticalGuides_;
+  std::sort(vertical.begin(), vertical.end());
+  for (int i = 1; i < vertical.size(); ++i)
+    lines << QStringLiteral("guides %1")
+                 .arg(formatLength(
+                     reportedWidth(vertical.at(i) - vertical.at(i - 1), capture_, unit_),
+                     unit_));
+  QVector<int> horizontal = horizontalGuides_;
+  std::sort(horizontal.begin(), horizontal.end());
+  for (int i = 1; i < horizontal.size(); ++i)
+    lines << QStringLiteral("guides %1")
+                 .arg(formatLength(
+                     reportedHeight(horizontal.at(i) - horizontal.at(i - 1), capture_, unit_),
+                     unit_));
+  return lines.join(QLatin1Char('\n'));
+}
+
+void CaliperOverlay::copySummary() {
+  const QString summary = summaryText();
+  if (summary.isEmpty()) {
+    setStatus(QStringLiteral("Nothing measured yet"));
+    update();
+    return;
+  }
+  QString error;
+  if (copyTextToClipboard(summary, error)) {
+    lastCopied_ = summary;
+    setStatus(QStringLiteral("Copied %1 measurement%2")
+                  .arg(summary.count(QLatin1Char('\n')) + 1)
+                  .arg(summary.contains(QLatin1Char('\n')) ? QStringLiteral("s")
+                                                          : QString()));
+  } else {
+    setStatus(error);
+  }
+  update();
+}
+
+void CaliperOverlay::saveAnnotated() {
+  const QImage annotated = renderAnnotated();
+  QString error;
+  const QString path = saveAnnotatedImage(annotated, error);
+  if (path.isEmpty()) {
+    setStatus(error);
+  } else {
+    setStatus(QStringLiteral("Saved %1").arg(path));
+    sendCaliperNotification(QStringLiteral("Measurement saved to %1").arg(path));
+  }
+  update();
+}
+
 void CaliperOverlay::paintWaiting(QPainter &painter) {
   theme::paintLabel(painter, QStringLiteral("Capturing…"),
                     QRectF(rect()).center(), theme::Anchor::Centered,
@@ -561,12 +788,15 @@ QString CaliperOverlay::hintText() const {
     return status_;
 
   QStringList parts;
-  parts << (held_.valid ? QStringLiteral("Esc clears")
-                        : QStringLiteral("hover or drag to measure"));
+  parts << (hasMarks() ? QStringLiteral("Esc clears")
+                       : QStringLiteral("hover or drag to measure"));
   parts << QStringLiteral("shift-drag measures");
   parts << QStringLiteral("Z loupe %1")
                .arg(showLoupe_ ? QStringLiteral("off") : QStringLiteral("on"));
-  parts << QStringLiteral("C copies colour");
+  parts << QStringLiteral("space pins");
+  parts << QStringLiteral("V H guides");
+  parts << QStringLiteral("X crosshair");
+  parts << QStringLiteral("enter copies");
   parts << QStringLiteral("G gaps %1")
                .arg(showGaps_ ? QStringLiteral("off") : QStringLiteral("on"));
   parts << QStringLiteral("[ ] tolerance %1").arg(tolerance_);
@@ -596,12 +826,27 @@ QImage CaliperOverlay::renderCurrentOutput() {
     paintWaiting(painter);
   } else {
     paintDragRect(painter);
-    paintMeasurement(painter);
-    paintGaps(painter);
-    paintRuler(painter);
+    paintMarks(painter, QRectF(rect()));
     paintLoupePanel(painter);
   }
   paintHint(painter);
+  painter.end();
+  return output;
+}
+
+QImage CaliperOverlay::renderAnnotated() {
+  if (!capture_.hasPixels())
+    return {};
+  QImage output = capture_.source.copy();
+  QPainter painter(&output);
+  // Marks are laid out in logical coordinates, so the painter is scaled to
+  // capture resolution rather than the marks being recomputed. The saved
+  // image then carries every pixel that was measured, not a downscale of it.
+  painter.scale(capture_.deviceScaleX(), capture_.deviceScaleY());
+  const QRectF bounds(QPointF(), QSizeF(capture_.monitor.geometry.size()));
+  // No hint bar and no loupe: both are aids for the person driving, and
+  // neither means anything in a saved measurement.
+  paintMarks(painter, bounds);
   painter.end();
   return output;
 }

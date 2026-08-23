@@ -4,7 +4,9 @@
 #include "capture.hpp"
 #include "synthetic.hpp"
 
+#include <QColor>
 #include <QDir>
+#include <QImage>
 #include <QFileInfo>
 #include <QTemporaryDir>
 
@@ -82,6 +84,65 @@ bool runCoordinateSpaceSmoke(QString &error) {
     return false;
   }
   return true;
+}
+
+bool runSaveAnnotatedSmoke(QString &error) {
+  const QTemporaryDir directory;
+  if (!directory.isValid()) {
+    error = QStringLiteral("Could not create a temporary screenshots directory");
+    return false;
+  }
+  const QByteArray previous = qgetenv("CALIPER_SCREENSHOT_DIR");
+  qputenv("CALIPER_SCREENSHOT_DIR", directory.path().toUtf8());
+
+  QImage image(64, 48, QImage::Format_RGB32);
+  image.fill(QColor(0x20, 0x70, 0xd0));
+
+  QString saveError;
+  const QString first = saveAnnotatedImage(image, saveError);
+  bool ok = true;
+  if (first.isEmpty()) {
+    error = QStringLiteral("First save failed: %1").arg(saveError);
+    ok = false;
+  } else if (!QFileInfo::exists(first)) {
+    error = QStringLiteral("%1 was reported but does not exist").arg(first);
+    ok = false;
+  } else {
+    const QImage loaded(first);
+    if (loaded.size() != image.size()) {
+      error = QStringLiteral("Saved image is %1x%2, expected 64x48")
+                  .arg(loaded.width())
+                  .arg(loaded.height());
+      ok = false;
+    }
+  }
+
+  // Two saves inside the same second must both survive, since the name is
+  // built from a timestamp that only counts seconds.
+  if (ok) {
+    const QString second = saveAnnotatedImage(image, saveError);
+    if (second.isEmpty()) {
+      error = QStringLiteral("Second save failed: %1").arg(saveError);
+      ok = false;
+    } else if (second == first) {
+      error = QStringLiteral("Second save reused the path %1").arg(first);
+      ok = false;
+    } else if (!QFileInfo::exists(first) || !QFileInfo::exists(second)) {
+      error = QStringLiteral("A save overwrote its sibling");
+      ok = false;
+    }
+  }
+
+  if (ok && !saveAnnotatedImage(QImage(), saveError).isEmpty()) {
+    error = QStringLiteral("A null image was written anyway");
+    ok = false;
+  }
+
+  if (previous.isEmpty())
+    qunsetenv("CALIPER_SCREENSHOT_DIR");
+  else
+    qputenv("CALIPER_SCREENSHOT_DIR", previous);
+  return ok;
 }
 
 bool runRuntimeDirectorySmoke(QString &error) {

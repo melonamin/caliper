@@ -30,6 +30,7 @@ int main(int argc, char **argv) {
   const Check checks[] = {
       {"coordinate space", runCoordinateSpaceSmoke, 70},
       {"runtime directory", runRuntimeDirectorySmoke, 71},
+      {"save annotated", runSaveAnnotatedSmoke, 95},
       {"edge primitives", runEdgePrimitivesSmoke, 75},
       {"snap rect", runSnapRectSmoke, 76},
       {"snap tolerance", runSnapToleranceSmoke, 77},
@@ -48,6 +49,9 @@ int main(int argc, char **argv) {
       {"overlay gaps", runOverlayGapsSmoke, 86},
       {"overlay ruler", runOverlayRulerSmoke, 87},
       {"overlay loupe", runOverlayLoupeSmoke, 91},
+      {"overlay guides", runOverlayGuidesSmoke, 92},
+      {"overlay pins", runOverlayPinsSmoke, 93},
+      {"overlay export", runOverlayExportSmoke, 94},
       {"overlay tolerance", runOverlayToleranceSmoke, 83},
       // Escape runs an event loop, so it goes last.
       {"overlay escape", runOverlayEscapeSmoke, 74},

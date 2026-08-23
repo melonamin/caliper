@@ -9,13 +9,13 @@ A [PixelSnap](https://pixelsnap.com/)-style tool, native to Wayland.
 
 ## Status
 
-In progress. Element, distance, and gap measuring all work.
+All the measuring modes are in. Polish and a tagged release are what remain.
 
 - [x] Frozen-frame capture and overlay
 - [x] Snap to element bounds
 - [x] Distance and gap measuring
 - [x] Magnifier and colour picker
-- [ ] Guides, crosshair, and pinned results
+- [x] Guides, crosshair, and pinned results
 
 ## Install
 
@@ -61,6 +61,11 @@ nearest edge — so a sloppy drag across a gap reports the gap, not wherever the
 mouse happened to start and stop. `G` answers the other half of the question,
 showing the clear space on all four sides of whatever is measured.
 
+`Space` keeps a measurement so several can sit on screen at once, and guides
+dropped with `V` and `H` report the span between neighbours. When you have what
+you need, `enter` copies it all as text and `shift-enter` saves the annotated
+frame at full capture resolution.
+
 | Key | Does |
 |---|---|
 | hover | Measure the element under the cursor |
@@ -68,11 +73,16 @@ showing the clear space on all four sides of whatever is measured.
 | click | Keep the hovered measurement on screen |
 | shift-drag | Measure the distance between two points, ends snapping to edges |
 | `G` | Show the clear space on each side of the measured element |
+| `space` | Keep the current measurement on screen alongside the others |
+| `V` / `H` | Drop a vertical / horizontal guide, snapped to the nearest edge |
+| `X` | Crosshair through the cursor, for checking alignment |
 | `Z` | Magnifier, showing the colour under the cursor |
 | `C` / `shift-C` | Copy the colour as hex / as `rgb(r, g, b)` |
+| `enter` | Copy every measurement on screen as text |
+| `shift-enter` | Save the annotated frame to `~/Pictures/Screenshots` |
 | `[` `]` / scroll | Tolerance down / up |
 | `S` | Switch between device pixels and logical points |
-| `Esc` | Drop the ruler, then the held measurement, then leave |
+| `Esc` | Clear every mark; press again to leave |
 | `q` | Leave |
 
 ### Tolerance

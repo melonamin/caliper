@@ -396,6 +396,164 @@ bool runOverlayLoupeSmoke(QString &error) {
   return true;
 }
 
+bool runOverlayGuidesSmoke(QString &error) {
+  CaliperOverlay overlay(gapScene());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  // Drop guides near each block edge; both should land on the edge itself.
+  // Block A ends at device 299 (boundary 300), B starts at device 380.
+  moveCursorTo(&overlay, QPoint(153, 110)); // device x 306
+  QCoreApplication::processEvents();
+  QTest::keyClick(&overlay, Qt::Key_V);
+  moveCursorTo(&overlay, QPoint(187, 110)); // device x 374
+  QCoreApplication::processEvents();
+  QTest::keyClick(&overlay, Qt::Key_V);
+  QCoreApplication::processEvents();
+
+  const QVector<int> guides = overlay.verticalGuides();
+  if (guides.size() != 2) {
+    error = QStringLiteral("Expected 2 vertical guides, got %1")
+                .arg(guides.size());
+    return false;
+  }
+  if (!guides.contains(300) || !guides.contains(380)) {
+    error = QStringLiteral("Guides landed at %1 and %2, expected 300 and 380")
+                .arg(guides.at(0))
+                .arg(guides.at(1));
+    return false;
+  }
+
+  // The span between them is the gap, and must appear in the summary.
+  if (!overlay.summaryText().contains(QStringLiteral("guides 80 px"))) {
+    error = QStringLiteral("Guide span missing from summary:\n%1")
+                .arg(overlay.summaryText());
+    return false;
+  }
+
+  // A repeated guide must not stack on the same line.
+  QTest::keyClick(&overlay, Qt::Key_V);
+  QCoreApplication::processEvents();
+  if (overlay.verticalGuides().size() != 2) {
+    error = QStringLiteral("A duplicate guide was added: now %1")
+                .arg(overlay.verticalGuides().size());
+    return false;
+  }
+
+  QTest::keyClick(&overlay, Qt::Key_H);
+  QCoreApplication::processEvents();
+  if (overlay.horizontalGuides().size() != 1) {
+    error = QStringLiteral("H did not add a horizontal guide");
+    return false;
+  }
+
+  QTest::keyClick(&overlay, Qt::Key_X);
+  QCoreApplication::processEvents();
+  if (!overlay.crosshairShown()) {
+    error = QStringLiteral("X did not turn the crosshair on");
+    return false;
+  }
+  return true;
+}
+
+bool runOverlayPinsSmoke(QString &error) {
+  CaliperOverlay overlay(gapScene());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  // Pin both blocks: hover, Space, hover the other, Space.
+  moveCursorTo(&overlay, QPoint(100, 110));
+  QCoreApplication::processEvents();
+  QTest::keyClick(&overlay, Qt::Key_Space);
+  moveCursorTo(&overlay, QPoint(240, 110));
+  QCoreApplication::processEvents();
+  QTest::keyClick(&overlay, Qt::Key_Space);
+  QCoreApplication::processEvents();
+
+  if (overlay.pinned().size() != 2) {
+    error = QStringLiteral("Expected 2 pinned measurements, got %1")
+                .arg(overlay.pinned().size());
+    return false;
+  }
+  if (overlay.pinned().at(0).rect != QRect(100, 160, 200, 120) ||
+      overlay.pinned().at(1).rect != QRect(380, 160, 200, 120)) {
+    error = QStringLiteral("Pinned the wrong rects: %1x%2 and %3x%4")
+                .arg(overlay.pinned().at(0).rect.width())
+                .arg(overlay.pinned().at(0).rect.height())
+                .arg(overlay.pinned().at(1).rect.width())
+                .arg(overlay.pinned().at(1).rect.height());
+    return false;
+  }
+
+  // Pinning the same element twice must not double it up.
+  QTest::keyClick(&overlay, Qt::Key_Space);
+  QCoreApplication::processEvents();
+  if (overlay.pinned().size() != 2) {
+    error = QStringLiteral("Pinning the same element again added a duplicate");
+    return false;
+  }
+
+  // Pins survive the cursor leaving, which is what pinning is for.
+  moveCursorTo(&overlay, QPoint(20, 20));
+  QCoreApplication::processEvents();
+  if (overlay.pinned().size() != 2) {
+    error = QStringLiteral("Pins were lost when the cursor moved away");
+    return false;
+  }
+
+  // One Escape clears every mark rather than unwinding one at a time.
+  QTest::keyClick(&overlay, Qt::Key_Escape);
+  QCoreApplication::processEvents();
+  if (!overlay.pinned().isEmpty() || overlay.hasMarks()) {
+    error = QStringLiteral("Escape left %1 pins behind")
+                .arg(overlay.pinned().size());
+    return false;
+  }
+  return true;
+}
+
+bool runOverlayExportSmoke(QString &error) {
+  CaliperOverlay overlay(gapScene());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  if (!overlay.summaryText().isEmpty()) {
+    error = QStringLiteral("An untouched overlay summarised something");
+    return false;
+  }
+
+  moveCursorTo(&overlay, QPoint(100, 110));
+  QCoreApplication::processEvents();
+  QTest::keyClick(&overlay, Qt::Key_Space);
+  QCoreApplication::processEvents();
+
+  const QString summary = overlay.summaryText();
+  if (!summary.contains(QStringLiteral("200 × 120 px"))) {
+    error = QStringLiteral("Summary missing the pinned size:\n%1").arg(summary);
+    return false;
+  }
+
+  // The saved image is the capture at full resolution, not the logical
+  // downscale the overlay is painted at.
+  const QImage annotated = overlay.renderAnnotated();
+  if (annotated.size() != overlay.captureData().source.size()) {
+    error = QStringLiteral("Annotated image is %1x%2, expected the capture's "
+                           "%3x%4")
+                .arg(annotated.width())
+                .arg(annotated.height())
+                .arg(overlay.captureData().source.width())
+                .arg(overlay.captureData().source.height());
+    return false;
+  }
+  // Marks must actually be drawn on it, or the export is just a screenshot.
+  const QImage plain = overlay.captureData().source;
+  if (annotated == plain) {
+    error = QStringLiteral("Annotated image carries no marks");
+    return false;
+  }
+  return true;
+}
+
 bool runOverlayToleranceSmoke(QString &error) {
   CaliperOverlay overlay(sceneCapture());
   overlay.resize(kLogicalSize);

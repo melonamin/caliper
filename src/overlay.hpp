@@ -9,6 +9,7 @@
 #include <QFutureWatcher>
 #include <QPointF>
 #include <QRectF>
+#include <QVector>
 #include <QWidget>
 
 class QKeyEvent;
@@ -60,6 +61,18 @@ public:
   /** The frame colour under the cursor. */
   [[nodiscard]] QColor currentColor() const;
   [[nodiscard]] bool loupeShown() const { return showLoupe_; }
+  [[nodiscard]] bool crosshairShown() const { return showCrosshair_; }
+  /** Measurements kept on screen by Space, in the order they were pinned. */
+  [[nodiscard]] QVector<SnapResult> pinned() const { return pinned_; }
+  /** Guide positions in device pixels. */
+  [[nodiscard]] QVector<int> verticalGuides() const { return verticalGuides_; }
+  [[nodiscard]] QVector<int> horizontalGuides() const { return horizontalGuides_; }
+  /** True when anything at all has been put on the frame. */
+  [[nodiscard]] bool hasMarks() const;
+  /** Every measurement on screen, as the text Enter copies. */
+  [[nodiscard]] QString summaryText() const;
+  /** The frame with its marks, at capture resolution, as Shift+Enter saves. */
+  [[nodiscard]] QImage renderAnnotated();
   /** The last thing copied, for reporting and for tests. */
   [[nodiscard]] QString lastCopied() const { return lastCopied_; }
   [[nodiscard]] int tolerance() const { return tolerance_; }
@@ -101,14 +114,24 @@ private:
   [[nodiscard]] QString hintText() const;
 
   void paintFrozenFrame(QPainter &painter);
-  void paintMeasurement(QPainter &painter);
+  /** Every mark that belongs in an exported image, in draw order. */
+  void paintMarks(QPainter &painter, const QRectF &bounds);
+  void paintMeasurement(QPainter &painter, const QRectF &bounds);
   void paintDragRect(QPainter &painter);
-  void paintRuler(QPainter &painter);
+  void paintRuler(QPainter &painter, const QRectF &bounds);
+  void paintGaps(QPainter &painter, const QRectF &bounds);
+  void paintGuides(QPainter &painter, const QRectF &bounds);
+  void paintCrosshair(QPainter &painter, const QRectF &bounds);
+  void paintPins(QPainter &painter, const QRectF &bounds);
   void paintLoupePanel(QPainter &painter);
   void copyColor(bool asRgb);
-  void paintGaps(QPainter &painter);
+  void addGuide(Qt::Orientation orientation);
+  void pinCurrent();
+  void clearMarks();
+  void copySummary();
+  void saveAnnotated();
   void paintDimensions(QPainter &painter, const QRectF &box,
-                       const QRect &deviceRect);
+                       const QRect &deviceRect, const QRectF &bounds);
   void paintHint(QPainter &painter);
   void paintWaiting(QPainter &painter);
   void setStatus(QString status);
@@ -128,6 +151,10 @@ private:
   bool showGaps_ = false;
   GapResult gaps_;
   bool showLoupe_ = false;
+  bool showCrosshair_ = false;
+  QVector<SnapResult> pinned_;
+  QVector<int> verticalGuides_;
+  QVector<int> horizontalGuides_;
   QString lastCopied_;
   int tolerance_ = kDefaultTolerance;
   Unit unit_ = Unit::DevicePixels;

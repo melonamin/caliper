@@ -6,6 +6,7 @@
  */
 #include "capture.hpp"
 
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -308,6 +309,39 @@ bool copyTextToClipboard(const QString &text, QString &error) {
     return false;
   }
   return true;
+}
+
+QString saveAnnotatedImage(const QImage &image, QString &error) {
+  if (image.isNull()) {
+    error = QStringLiteral("Nothing to save");
+    return {};
+  }
+
+  QString root = qEnvironmentVariable("CALIPER_SCREENSHOT_DIR");
+  if (root.isEmpty()) {
+    root = QDir(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation))
+               .filePath(QStringLiteral("Screenshots"));
+  }
+  if (!QDir().mkpath(root)) {
+    error = QStringLiteral("Could not create %1").arg(root);
+    return {};
+  }
+
+  const QString stem =
+      QStringLiteral("caliper-%1")
+          .arg(QDateTime::currentDateTime().toString(
+              QStringLiteral("yyyy-MM-dd_HH-mm-ss")));
+  QString path = QDir(root).filePath(stem + QStringLiteral(".png"));
+  // Two measurements saved inside the same second must not overwrite one
+  // another.
+  for (int suffix = 2; QFile::exists(path); ++suffix)
+    path = QDir(root).filePath(QStringLiteral("%1-%2.png").arg(stem).arg(suffix));
+
+  if (!image.save(path, "PNG")) {
+    error = QStringLiteral("Could not write %1").arg(path);
+    return {};
+  }
+  return path;
 }
 
 void sendCaliperNotification(const QString &message) {

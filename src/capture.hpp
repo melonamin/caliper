@@ -72,4 +72,10 @@ struct CaptureData {
  */
 [[nodiscard]] bool copyTextToClipboard(const QString &text, QString &error);
 
+/**
+ * Writes an annotated frame to the screenshots directory and returns its path,
+ * or an empty string with `error` set. Honours CALIPER_SCREENSHOT_DIR.
+ */
+[[nodiscard]] QString saveAnnotatedImage(const QImage &image, QString &error);
+
 void sendCaliperNotification(const QString &message);

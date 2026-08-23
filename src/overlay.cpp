@@ -1,6 +1,7 @@
 /** @fileoverview The frozen-frame measuring overlay. */
 #include "overlay.hpp"
 
+#include "loupe.hpp"
 #include "theme.hpp"
 
 #include <QApplication>
@@ -116,6 +117,27 @@ void CaliperOverlay::updateGaps() {
   gaps_ = measureGaps(capture_.source, shown.rect, tolerance_);
 }
 
+QColor CaliperOverlay::currentColor() const {
+  if (!capture_.hasPixels())
+    return {};
+  return sampleColor(capture_.source, devicePointFor(cursor_));
+}
+
+void CaliperOverlay::copyColor(bool asRgb) {
+  const QColor color = currentColor();
+  if (!color.isValid())
+    return;
+  const QString text = asRgb ? formatRgb(color) : formatHex(color);
+  QString error;
+  if (copyTextToClipboard(text, error)) {
+    lastCopied_ = text;
+    setStatus(QStringLiteral("Copied %1").arg(text));
+  } else {
+    setStatus(error);
+  }
+  update();
+}
+
 QString CaliperOverlay::currentRuler() const {
   if (!rulerValid_)
     return {};
@@ -202,6 +224,15 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
     showGaps_ = !showGaps_;
     updateGaps();
     update();
+    return;
+  case Qt::Key_Z:
+    event->accept();
+    showLoupe_ = !showLoupe_;
+    update();
+    return;
+  case Qt::Key_C:
+    event->accept();
+    copyColor(event->modifiers().testFlag(Qt::ShiftModifier));
     return;
   default:
     break;
@@ -307,6 +338,7 @@ void CaliperOverlay::paintEvent(QPaintEvent *) {
     paintMeasurement(painter);
     paintGaps(painter);
     paintRuler(painter);
+    paintLoupePanel(painter);
   }
   paintHint(painter);
 }
@@ -493,6 +525,31 @@ void CaliperOverlay::paintGaps(QPainter &painter) {
   painter.restore();
 }
 
+void CaliperOverlay::paintLoupePanel(QPainter &painter) {
+  if (!showLoupe_ || !capture_.hasPixels())
+    return;
+  const QRectF bounds(rect());
+  const QRectF target = loupePlacement(cursor_, bounds, kLoupeSize);
+  paintLoupe(painter, capture_.source, devicePointFor(cursor_), target,
+             kLoupeZoom);
+
+  const QColor color = currentColor();
+  if (!color.isValid())
+    return;
+  // The swatch sits beside the hex so a near-black and a near-grey are not
+  // told apart by reading six digits.
+  const QRectF chip =
+      theme::paintLabel(painter, formatHex(color),
+                        QPointF(target.center().x() + 8.0, target.bottom() + 14.0),
+                        theme::Anchor::Centered, bounds);
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing, false);
+  painter.setBrush(color);
+  painter.setPen(QPen(theme::labelMuted(), 1.0));
+  painter.drawRect(QRectF(chip.left() - 18.0, chip.center().y() - 6.0, 12.0, 12.0));
+  painter.restore();
+}
+
 void CaliperOverlay::paintWaiting(QPainter &painter) {
   theme::paintLabel(painter, QStringLiteral("Capturing…"),
                     QRectF(rect()).center(), theme::Anchor::Centered,
@@ -507,6 +564,9 @@ QString CaliperOverlay::hintText() const {
   parts << (held_.valid ? QStringLiteral("Esc clears")
                         : QStringLiteral("hover or drag to measure"));
   parts << QStringLiteral("shift-drag measures");
+  parts << QStringLiteral("Z loupe %1")
+               .arg(showLoupe_ ? QStringLiteral("off") : QStringLiteral("on"));
+  parts << QStringLiteral("C copies colour");
   parts << QStringLiteral("G gaps %1")
                .arg(showGaps_ ? QStringLiteral("off") : QStringLiteral("on"));
   parts << QStringLiteral("[ ] tolerance %1").arg(tolerance_);
@@ -539,6 +599,7 @@ QImage CaliperOverlay::renderCurrentOutput() {
     paintMeasurement(painter);
     paintGaps(painter);
     paintRuler(painter);
+    paintLoupePanel(painter);
   }
   paintHint(painter);
   painter.end();

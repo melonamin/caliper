@@ -348,6 +348,54 @@ bool runOverlayRulerSmoke(QString &error) {
   return true;
 }
 
+bool runOverlayLoupeSmoke(QString &error) {
+  CaliperOverlay overlay(sceneCapture());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  if (overlay.loupeShown()) {
+    error = QStringLiteral("The loupe was on before Z was pressed");
+    return false;
+  }
+  QTest::keyClick(&overlay, Qt::Key_Z);
+  QCoreApplication::processEvents();
+  if (!overlay.loupeShown()) {
+    error = QStringLiteral("Z did not turn the loupe on");
+    return false;
+  }
+
+  // Over the block, and then over the page: the readout must follow.
+  moveCursorTo(&overlay, QPoint(160, 110));
+  QCoreApplication::processEvents();
+  if (overlay.currentColor() != kBlockFill) {
+    error = QStringLiteral("Colour over the block is %1, expected %2")
+                .arg(overlay.currentColor().name(), kBlockFill.name());
+    return false;
+  }
+  moveCursorTo(&overlay, QPoint(20, 20));
+  QCoreApplication::processEvents();
+  if (overlay.currentColor() == kBlockFill) {
+    error = QStringLiteral("Colour did not change when the cursor left the "
+                           "block");
+    return false;
+  }
+
+  // The loupe draws over everything else, so it must survive a render.
+  const QImage rendered = overlay.renderCurrentOutput();
+  if (rendered.size() != kLogicalSize) {
+    error = QStringLiteral("Rendering with the loupe on changed the size");
+    return false;
+  }
+
+  QTest::keyClick(&overlay, Qt::Key_Z);
+  QCoreApplication::processEvents();
+  if (overlay.loupeShown()) {
+    error = QStringLiteral("Z did not turn the loupe back off");
+    return false;
+  }
+  return true;
+}
+
 bool runOverlayToleranceSmoke(QString &error) {
   CaliperOverlay overlay(sceneCapture());
   overlay.resize(kLogicalSize);

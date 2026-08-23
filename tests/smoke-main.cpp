@@ -6,6 +6,7 @@
  */
 #include "capture-smoke.hpp"
 #include "edges-smoke.hpp"
+#include "loupe-smoke.hpp"
 #include "measure-smoke.hpp"
 #include "overlay-smoke.hpp"
 
@@ -36,6 +37,9 @@ int main(int argc, char **argv) {
       {"measure gaps", runMeasureGapsSmoke, 84},
       {"snap endpoint", runSnapEndpointSmoke, 85},
       {"edge guards", runEdgeGuardSmoke, 79},
+      {"colour sampling", runColorSampleSmoke, 88},
+      {"loupe region", runLoupeRegionSmoke, 89},
+      {"loupe placement", runLoupePlacementSmoke, 90},
       {"measure formatting", runMeasureFormatSmoke, 80},
       {"overlay render", runOverlayRenderSmoke, 72},
       {"overlay cursor", runOverlayCursorSmoke, 73},
@@ -43,6 +47,7 @@ int main(int argc, char **argv) {
       {"overlay drag snap", runOverlayDragSnapSmoke, 82},
       {"overlay gaps", runOverlayGapsSmoke, 86},
       {"overlay ruler", runOverlayRulerSmoke, 87},
+      {"overlay loupe", runOverlayLoupeSmoke, 91},
       {"overlay tolerance", runOverlayToleranceSmoke, 83},
       // Escape runs an event loop, so it goes last.
       {"overlay escape", runOverlayEscapeSmoke, 74},

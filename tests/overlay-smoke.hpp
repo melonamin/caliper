@@ -21,6 +21,9 @@
 /** Checks a shift-drag across a gap snaps onto the edges bounding it. */
 [[nodiscard]] bool runOverlayRulerSmoke(QString &error);
 
+/** Checks Z toggles the loupe and the colour under the cursor is right. */
+[[nodiscard]] bool runOverlayLoupeSmoke(QString &error);
+
 /** Checks the tolerance keys move and clamp. */
 [[nodiscard]] bool runOverlayToleranceSmoke(QString &error);
 

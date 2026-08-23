@@ -6,6 +6,7 @@
  */
 #include "capture.hpp"
 #include "edges.hpp"
+#include "loupe.hpp"
 #include "measure.hpp"
 #include "overlay.hpp"
 
@@ -175,6 +176,59 @@ int runMeasureAt(const QString &spec, int tolerance) {
   return snapped.valid ? 0 : 1;
 }
 
+/** Reports the colour of one screen pixel, optionally copying it. */
+int runColorAt(const QString &spec, bool copy, bool asRgb) {
+  const QStringList parts = spec.split(QLatin1Char(','));
+  bool xOk = false;
+  bool yOk = false;
+  const int x = parts.size() == 2 ? parts.at(0).trimmed().toInt(&xOk) : 0;
+  const int y = parts.size() == 2 ? parts.at(1).trimmed().toInt(&yOk) : 0;
+  if (!xOk || !yOk) {
+    std::fprintf(stderr, "--color-at wants logical coordinates as X,Y\n");
+    return 2;
+  }
+
+  CaptureData capture;
+  QString error;
+  if (!captureFocusedMonitor(capture, error)) {
+    std::fprintf(stderr, "%s\n", qPrintable(error));
+    return 1;
+  }
+
+  const QPointF local(x - capture.monitor.geometry.x(),
+                      y - capture.monitor.geometry.y());
+  const QPointF device = capture.toDevice(local);
+  const QColor color =
+      sampleColor(capture.source, QPoint(qFloor(device.x()), qFloor(device.y())));
+  if (!color.isValid()) {
+    std::fprintf(stderr, "%d,%d is not on monitor %s\n", x, y,
+                 qPrintable(capture.monitor.name));
+    return 1;
+  }
+
+  if (copy) {
+    const QString text = asRgb ? formatRgb(color) : formatHex(color);
+    QString copyError;
+    if (!copyTextToClipboard(text, copyError)) {
+      std::fprintf(stderr, "%s\n", qPrintable(copyError));
+      return 1;
+    }
+  }
+
+  QJsonObject report;
+  report[QStringLiteral("hex")] = formatHex(color);
+  report[QStringLiteral("rgb")] = formatRgb(color);
+  report[QStringLiteral("r")] = color.red();
+  report[QStringLiteral("g")] = color.green();
+  report[QStringLiteral("b")] = color.blue();
+  report[QStringLiteral("deviceX")] = qFloor(device.x());
+  report[QStringLiteral("deviceY")] = qFloor(device.y());
+  report[QStringLiteral("copied")] = copy;
+  std::printf("%s\n",
+              QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
+  return 0;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -209,6 +263,19 @@ int main(int argc, char **argv) {
           .arg(kDefaultTolerance),
       QStringLiteral("percent"), QString::number(kDefaultTolerance));
   parser.addOption(toleranceOption);
+  const QCommandLineOption colorOption(
+      {QStringLiteral("color-at"), QStringLiteral("colour-at")},
+      QStringLiteral("Report the colour at the given logical X,Y as JSON."),
+      QStringLiteral("x,y"));
+  parser.addOption(colorOption);
+  const QCommandLineOption copyOption(
+      QStringLiteral("copy"),
+      QStringLiteral("With --color-at, also put the value on the clipboard."));
+  parser.addOption(copyOption);
+  const QCommandLineOption rgbOption(
+      QStringLiteral("rgb"),
+      QStringLiteral("With --color-at --copy, copy rgb(r, g, b) rather than hex."));
+  parser.addOption(rgbOption);
   parser.process(application);
 
   const int tolerance = parser.value(toleranceOption).toInt();
@@ -217,6 +284,9 @@ int main(int argc, char **argv) {
     return runProbe();
   if (parser.isSet(measureOption))
     return runMeasureAt(parser.value(measureOption), tolerance);
+  if (parser.isSet(colorOption))
+    return runColorAt(parser.value(colorOption), parser.isSet(copyOption),
+                      parser.isSet(rgbOption));
 
   // Without the layer-shell integration plugin Qt quietly falls back to xcb
   // and opens an ordinary XWayland window: no overlay, no keyboard grab, and

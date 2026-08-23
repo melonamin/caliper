@@ -3,6 +3,7 @@
 
 #include "capture.hpp"
 #include "edges.hpp"
+#include "loupe.hpp"
 #include "measure.hpp"
 
 #include <QFutureWatcher>
@@ -56,6 +57,11 @@ public:
   [[nodiscard]] QPoint rulerTo() const { return rulerTo_; }
   /** The ruler's length as shown, or empty when there is no ruler. */
   [[nodiscard]] QString currentRuler() const;
+  /** The frame colour under the cursor. */
+  [[nodiscard]] QColor currentColor() const;
+  [[nodiscard]] bool loupeShown() const { return showLoupe_; }
+  /** The last thing copied, for reporting and for tests. */
+  [[nodiscard]] QString lastCopied() const { return lastCopied_; }
   [[nodiscard]] int tolerance() const { return tolerance_; }
   void setTolerance(int tolerance);
   [[nodiscard]] Unit unit() const { return unit_; }
@@ -98,6 +104,8 @@ private:
   void paintMeasurement(QPainter &painter);
   void paintDragRect(QPainter &painter);
   void paintRuler(QPainter &painter);
+  void paintLoupePanel(QPainter &painter);
+  void copyColor(bool asRgb);
   void paintGaps(QPainter &painter);
   void paintDimensions(QPainter &painter, const QRectF &box,
                        const QRect &deviceRect);
@@ -119,6 +127,8 @@ private:
   bool rulerValid_ = false;
   bool showGaps_ = false;
   GapResult gaps_;
+  bool showLoupe_ = false;
+  QString lastCopied_;
   int tolerance_ = kDefaultTolerance;
   Unit unit_ = Unit::DevicePixels;
   bool busy_ = false;

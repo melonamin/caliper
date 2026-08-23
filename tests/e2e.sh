@@ -92,4 +92,46 @@ if "$binary" --measure-at "not-a-point" >/dev/null 2>&1; then
   fail "--measure-at accepted a malformed point"
 fi
 
+# Colour picking, including the clipboard round trip. The clipboard belongs to
+# whoever is at the keyboard, so it is put back afterwards.
+saved_clipboard="$(wl-paste --no-newline 2>/dev/null || true)"
+restore_clipboard() {
+  if [ -n "$saved_clipboard" ]; then
+    printf '%s' "$saved_clipboard" | wl-copy 2>/dev/null || true
+  fi
+}
+trap restore_clipboard EXIT
+
+picked="$("$binary" --color-at "$center" --copy)" || fail "--color-at exited non-zero"
+printf 'caliper-e2e: color-at %s %s\n' "$center" "$picked"
+
+printf '%s' "$picked" | python3 -c '
+import json, re, sys
+
+c = json.load(sys.stdin)
+hex_value, rgb_value = c["hex"], c["rgb"]
+red, green, blue = c["r"], c["g"], c["b"]
+
+if not re.fullmatch(r"#[0-9a-f]{6}", hex_value):
+    sys.exit(f"hex is not six digits: {hex_value!r}")
+expected_hex = "#%02x%02x%02x" % (red, green, blue)
+if hex_value != expected_hex:
+    sys.exit(f"hex {hex_value} does not match channels {expected_hex}")
+
+expected_rgb = f"rgb({red}, {green}, {blue})"
+if rgb_value != expected_rgb:
+    sys.exit(f"rgb is {rgb_value!r}, expected {expected_rgb!r}")
+
+if not c["copied"]:
+    sys.exit("--copy did not report copying")
+print("caliper-e2e: colour " + hex_value)
+' || fail "colour report did not check out"
+
+pasted="$(wl-paste --no-newline)"
+expected_hex="$(printf '%s' "$picked" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hex"])')"
+if [ "$pasted" != "$expected_hex" ]; then
+  fail "clipboard holds '$pasted', expected '$expected_hex'"
+fi
+printf 'caliper-e2e: clipboard round trip ok\n'
+
 printf 'caliper-e2e: ok\n'

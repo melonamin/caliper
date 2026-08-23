@@ -27,12 +27,14 @@ cursor: element bounds, gaps between elements, colours, guides.
 | `src/main.cpp` | CLI, single-instance lock, signal handling, layer-shell setup |
 | `src/capture.cpp/.hpp` | Monitor discovery, frozen-frame grab, coordinate spaces |
 | `src/edges.cpp/.hpp` | Edge detection: ray scans, element snapping, bounds snapping |
+| `src/loupe.cpp/.hpp` | Magnifier, colour sampling, and its placement |
 | `src/measure.cpp/.hpp` | Units and how a measurement is worded |
 | `src/overlay.cpp/.hpp` | The measuring surface: input, modes, painting |
 | `src/theme.cpp/.hpp` | Palette, fonts, and the label chip painter |
 | `tests/synthetic.cpp/.hpp` | Synthetic captures with known geometry, for compositor-free tests |
 | `tests/capture-smoke.cpp` | Unit checks: coordinate spaces, runtime directory |
 | `tests/edges-smoke.cpp` | Detection against frames with known geometry |
+| `tests/loupe-smoke.cpp` | Colour sampling, magnified region, loupe placement |
 | `tests/measure-smoke.cpp` | Unit conversion and formatting |
 | `tests/overlay-smoke.cpp` | Offscreen integration: render, cursor, Escape |
 | `tests/smoke-main.cpp` | Suite runner; one distinct exit code per check |

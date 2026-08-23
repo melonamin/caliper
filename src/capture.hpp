@@ -65,4 +65,11 @@ struct CaptureData {
 /** Returns Caliper's private runtime directory, or empty on failure. */
 [[nodiscard]] QString secureRuntimeDirectory();
 
+/**
+ * Puts text on the clipboard through wl-copy and confirms it landed with
+ * wl-paste. The overlay holds the keyboard through a layer surface rather than
+ * a focused window, so Qt's own clipboard cannot be relied on here.
+ */
+[[nodiscard]] bool copyTextToClipboard(const QString &text, QString &error);
+
 void sendCaliperNotification(const QString &message);

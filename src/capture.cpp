@@ -33,13 +33,15 @@ struct ProcessResult {
 };
 
 ProcessResult runProcess(const QString &program, const QStringList &arguments,
-                         int timeoutMs = 10000) {
+                         const QByteArray &input = {}, int timeoutMs = 10000) {
   QProcess process;
   process.setProcessChannelMode(QProcess::SeparateChannels);
   process.start(program, arguments);
   if (!process.waitForStarted(2000))
     return {{}, process.errorString().toUtf8(), -1, false};
 
+  if (!input.isEmpty())
+    process.write(input);
   process.closeWriteChannel();
   const bool finished = process.waitForFinished(timeoutMs);
   if (!finished)
@@ -279,6 +281,33 @@ bool captureFocusedMonitor(CaptureData &capture, QString &error) {
   if (!probeFocusedMonitor(capture.monitor, error))
     return false;
   return captureMonitorPixels(capture.monitor, capture, error);
+}
+
+bool copyTextToClipboard(const QString &text, QString &error) {
+  const QByteArray payload = text.toUtf8();
+  const ProcessResult copied =
+      runProcess(QStringLiteral("wl-copy"),
+                 {QStringLiteral("--type"), QStringLiteral("text/plain")},
+                 payload, 5000);
+  if (!copied.finished || copied.exitCode != 0) {
+    error = QStringLiteral("Could not reach wl-copy: %1")
+                .arg(QString::fromUtf8(copied.error).trimmed());
+    return false;
+  }
+
+  // wl-copy daemonises to serve the selection, so a clean exit says nothing
+  // about whether the clipboard actually holds the text.
+  const ProcessResult verified =
+      runProcess(QStringLiteral("wl-paste"),
+                 {QStringLiteral("--no-newline"), QStringLiteral("--type"),
+                  QStringLiteral("text/plain")},
+                 {}, 5000);
+  if (!verified.finished || verified.exitCode != 0 ||
+      verified.output != payload) {
+    error = QStringLiteral("Clipboard did not take the text");
+    return false;
+  }
+  return true;
 }
 
 void sendCaliperNotification(const QString &message) {

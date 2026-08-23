@@ -13,6 +13,8 @@ set(CALIPER_CORE_SOURCES
   src/capture.hpp
   src/edges.cpp
   src/edges.hpp
+  src/loupe.cpp
+  src/loupe.hpp
   src/measure.cpp
   src/measure.hpp
   src/overlay.cpp
@@ -45,6 +47,8 @@ qt_add_executable(caliper-smoke
   tests/capture-smoke.hpp
   tests/edges-smoke.cpp
   tests/edges-smoke.hpp
+  tests/loupe-smoke.cpp
+  tests/loupe-smoke.hpp
   tests/measure-smoke.cpp
   tests/measure-smoke.hpp
   tests/overlay-smoke.cpp

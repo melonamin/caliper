@@ -14,7 +14,7 @@ In progress. Element, distance, and gap measuring all work.
 - [x] Frozen-frame capture and overlay
 - [x] Snap to element bounds
 - [x] Distance and gap measuring
-- [ ] Magnifier and colour picker
+- [x] Magnifier and colour picker
 - [ ] Guides, crosshair, and pinned results
 
 ## Install
@@ -68,6 +68,8 @@ showing the clear space on all four sides of whatever is measured.
 | click | Keep the hovered measurement on screen |
 | shift-drag | Measure the distance between two points, ends snapping to edges |
 | `G` | Show the clear space on each side of the measured element |
+| `Z` | Magnifier, showing the colour under the cursor |
+| `C` / `shift-C` | Copy the colour as hex / as `rgb(r, g, b)` |
 | `[` `]` / scroll | Tolerance down / up |
 | `S` | Switch between device pixels and logical points |
 | `Esc` | Drop the ruler, then the held measurement, then leave |
@@ -85,6 +87,9 @@ textured content. It starts at 20.
 | Flag | Does |
 |---|---|
 | `--measure-at X,Y` | Report the element under a logical screen coordinate as JSON, without showing the overlay |
+| `--color-at X,Y` | Report the colour at a logical screen coordinate as JSON |
+| `--copy` | With `--color-at`, put the value on the clipboard |
+| `--rgb` | With `--copy`, copy `rgb(r, g, b)` rather than hex |
 | `--tolerance N` | Edge tolerance, 0 to 100 |
 | `--probe` | Capture the focused monitor and report what landed as JSON |
 | `--version` | Print the version |
@@ -98,6 +103,9 @@ $ caliper --probe
 
 $ caliper --measure-at 642,738
 {"enclosed":true,"height":238,"pixels":"2522 × 238 px","points":"1261 × 119 pt",...}
+
+$ caliper --color-at 642,738 --copy
+{"b":103,"copied":true,"g":72,"hex":"#3a4867","r":58,"rgb":"rgb(58, 72, 103)"}
 ```
 
 ## How it measures

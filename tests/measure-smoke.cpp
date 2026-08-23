@@ -59,6 +59,31 @@ bool runMeasureFormatSmoke(QString &error) {
                   QStringLiteral("Unscaled points"), error))
     return false;
 
+  // Axis lengths and diagonals must halve on a 2x display just as sizes do.
+  if (qRound(reportedWidth(240, retina, Unit::LogicalPoints)) != 120) {
+    error = QStringLiteral("reportedWidth(240) gave %1, expected 120")
+                .arg(reportedWidth(240, retina, Unit::LogicalPoints));
+    return false;
+  }
+  if (qRound(reportedWidth(240, retina, Unit::DevicePixels)) != 240) {
+    error = QStringLiteral("Device pixels must pass through unchanged");
+    return false;
+  }
+  // A 3-4-5 triangle keeps the expected diagonal exact.
+  const qreal diagonal = reportedDistance(QPointF(0, 0), QPointF(600, 800),
+                                          retina, Unit::DevicePixels);
+  if (qRound(diagonal) != 1000) {
+    error = QStringLiteral("Diagonal gave %1, expected 1000").arg(diagonal);
+    return false;
+  }
+  const qreal halved = reportedDistance(QPointF(0, 0), QPointF(600, 800),
+                                        retina, Unit::LogicalPoints);
+  if (qRound(halved) != 500) {
+    error = QStringLiteral("Diagonal in points gave %1, expected 500")
+                .arg(halved);
+    return false;
+  }
+
   // The reported rect must cover the inclusive pixel run, not just its
   // corners, or every measurement is a pixel short.
   const QRectF reported = reportedRect(block, retina, Unit::LogicalPoints);

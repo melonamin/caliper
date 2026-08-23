@@ -219,6 +219,135 @@ bool runOverlayDragSnapSmoke(QString &error) {
   return true;
 }
 
+namespace {
+
+/**
+ * Two blocks with exactly 80 device pixels of page between them: A covers
+ * device x 100..299, B covers 380..579, both at logical y 80..139.
+ */
+CaptureData gapScene() {
+  return makeSyntheticCapture(
+      kLogicalSize, 2.0, QColor(0xf0, 0xf0, 0xf0),
+      {SyntheticShape{QRect(100, 160, 200, 120), kBlockFill, QColor(), 0, 0},
+       SyntheticShape{QRect(380, 160, 200, 120), kBlockFill, QColor(), 0, 0}});
+}
+
+} // namespace
+
+bool runOverlayGapsSmoke(QString &error) {
+  CaliperOverlay overlay(gapScene());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  // Hover the left block, at logical 100,110 — device 200,220.
+  moveCursorTo(&overlay, QPoint(100, 110));
+  QCoreApplication::processEvents();
+  if (overlay.gapsShown()) {
+    error = QStringLiteral("Gaps were on before G was pressed");
+    return false;
+  }
+
+  QTest::keyClick(&overlay, Qt::Key_G);
+  QCoreApplication::processEvents();
+  if (!overlay.gapsShown()) {
+    error = QStringLiteral("G did not turn gaps on");
+    return false;
+  }
+
+  const GapResult gaps = overlay.gaps();
+  if (!gaps.valid) {
+    error = QStringLiteral("Gaps were on but nothing was measured");
+    return false;
+  }
+  if (!gaps.rightFound || gaps.right != 80) {
+    error = QStringLiteral("Right gap is %1 (found %2), expected 80 found")
+                .arg(gaps.right)
+                .arg(gaps.rightFound);
+    return false;
+  }
+  // Nothing sits left of the first block, so that side reaches the frame.
+  if (gaps.leftFound) {
+    error = QStringLiteral("Left of the first block claimed an edge");
+    return false;
+  }
+
+  QTest::keyClick(&overlay, Qt::Key_G);
+  QCoreApplication::processEvents();
+  if (overlay.gapsShown() || overlay.gaps().valid) {
+    error = QStringLiteral("G did not turn gaps back off");
+    return false;
+  }
+  return true;
+}
+
+bool runOverlayRulerSmoke(QString &error) {
+  CaliperOverlay overlay(gapScene());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  // Hover a block first, so that a shift-drag leaking the hovered element into
+  // the held slot would be visible rather than hidden behind an empty hover.
+  moveCursorTo(&overlay, QPoint(100, 110));
+  QCoreApplication::processEvents();
+  if (!overlay.hovered().enclosed()) {
+    error = QStringLiteral("The ruler check could not hover a block to start");
+    return false;
+  }
+
+  // Drag roughly across the gap: logical 155 to 185 is device 310 to 370,
+  // each landing 10px shy of the edges at 300 and 380. Both ends should
+  // snap outward onto those edges, so a sloppy drag measures the real gap.
+  QTest::mousePress(&overlay, Qt::LeftButton, Qt::ShiftModifier,
+                    QPoint(155, 110));
+  QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::ShiftModifier,
+                      QPoint(185, 110));
+  QCoreApplication::processEvents();
+
+  if (!overlay.rulerValid()) {
+    error = QStringLiteral("A shift-drag produced no ruler");
+    return false;
+  }
+  if (overlay.rulerFrom() != QPoint(300, 220) ||
+      overlay.rulerTo() != QPoint(380, 220)) {
+    error = QStringLiteral("Ruler runs %1,%2 to %3,%4, expected 300,220 to "
+                           "380,220")
+                .arg(overlay.rulerFrom().x())
+                .arg(overlay.rulerFrom().y())
+                .arg(overlay.rulerTo().x())
+                .arg(overlay.rulerTo().y());
+    return false;
+  }
+  if (overlay.currentRuler() != QStringLiteral("80 px")) {
+    error = QStringLiteral("Ruler reads \"%1\", expected \"80 px\"")
+                .arg(overlay.currentRuler());
+    return false;
+  }
+
+  // A shift-drag measures a distance; it must not also frame a region.
+  if (overlay.held().valid) {
+    error = QStringLiteral("A shift-drag also held a region measurement");
+    return false;
+  }
+
+  QTest::keyClick(&overlay, Qt::Key_S);
+  QCoreApplication::processEvents();
+  if (overlay.currentRuler() != QStringLiteral("40 pt")) {
+    error = QStringLiteral("In points the ruler reads \"%1\", expected "
+                           "\"40 pt\"")
+                .arg(overlay.currentRuler());
+    return false;
+  }
+
+  // Escape drops the ruler before anything else.
+  QTest::keyClick(&overlay, Qt::Key_Escape);
+  QCoreApplication::processEvents();
+  if (overlay.rulerValid()) {
+    error = QStringLiteral("Escape did not drop the ruler");
+    return false;
+  }
+  return true;
+}
+
 bool runOverlayToleranceSmoke(QString &error) {
   CaliperOverlay overlay(sceneCapture());
   overlay.resize(kLogicalSize);

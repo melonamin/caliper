@@ -5,6 +5,8 @@
 #include <QPoint>
 #include <QRect>
 
+#include <Qt>
+
 /**
  * Edge detection reads the captured frame directly rather than precomputing a
  * gradient map. Every operation here is bounded by a ray or by the rectangle
@@ -71,6 +73,41 @@ struct SnapResult {
  * what hovering reports: the extent of the surface the cursor is sitting on.
  */
 [[nodiscard]] SnapResult snapRect(const QImage &frame, QPoint seed,
+                                  int tolerance);
+
+struct GapResult {
+  bool valid = false;
+  /** Clear space between the element's side and the next edge, in pixels. */
+  int left = 0;
+  int right = 0;
+  int top = 0;
+  int bottom = 0;
+  /** Whether each direction met an edge rather than running off the frame. */
+  bool leftFound = false;
+  bool rightFound = false;
+  bool topFound = false;
+  bool bottomFound = false;
+};
+
+/**
+ * Measures the clear space on each side of an element, from the middle of that
+ * side outward to the next edge. This is what answers "how much padding is
+ * around this".
+ *
+ * Each direction takes its reference colour from the pixel just outside the
+ * element, so what is measured is the run of whatever surrounds it, not a
+ * comparison against the element's own fill.
+ */
+[[nodiscard]] GapResult measureGaps(const QImage &frame, const QRect &element,
+                                    int tolerance);
+
+/**
+ * Moves a point onto the nearest edge within `radius` along one axis, leaving
+ * it alone when there is none. Ruler endpoints use this so a drag across a gap
+ * lands on the two edges bounding it rather than wherever the mouse stopped.
+ */
+[[nodiscard]] QPoint snapEndpoint(const QImage &frame, QPoint point,
+                                  Qt::Orientation axis, int radius,
                                   int tolerance);
 
 /**

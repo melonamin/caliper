@@ -15,6 +15,12 @@
 /** Checks a rough drag snaps onto the object inside it and is held. */
 [[nodiscard]] bool runOverlayDragSnapSmoke(QString &error);
 
+/** Checks G reports the clear space around the measured element. */
+[[nodiscard]] bool runOverlayGapsSmoke(QString &error);
+
+/** Checks a shift-drag across a gap snaps onto the edges bounding it. */
+[[nodiscard]] bool runOverlayRulerSmoke(QString &error);
+
 /** Checks the tolerance keys move and clamp. */
 [[nodiscard]] bool runOverlayToleranceSmoke(QString &error);
 

@@ -47,6 +47,15 @@ public:
   [[nodiscard]] SnapResult hovered() const { return hovered_; }
   /** The measurement being kept on screen, if any. */
   [[nodiscard]] SnapResult held() const { return held_; }
+  /** The clear space around the shown element, when gaps are on. */
+  [[nodiscard]] GapResult gaps() const { return gaps_; }
+  [[nodiscard]] bool gapsShown() const { return showGaps_; }
+  /** Both ends of the ruler in device pixels, empty when there is none. */
+  [[nodiscard]] bool rulerValid() const { return rulerValid_; }
+  [[nodiscard]] QPoint rulerFrom() const { return rulerFrom_; }
+  [[nodiscard]] QPoint rulerTo() const { return rulerTo_; }
+  /** The ruler's length as shown, or empty when there is no ruler. */
+  [[nodiscard]] QString currentRuler() const;
   [[nodiscard]] int tolerance() const { return tolerance_; }
   void setTolerance(int tolerance);
   [[nodiscard]] Unit unit() const { return unit_; }
@@ -74,6 +83,10 @@ private:
   };
 
   void updateHover();
+  void updateGaps();
+  /** The axis a ruler is measuring along, from its dominant direction. */
+  [[nodiscard]] static Qt::Orientation rulerAxis(QPoint from, QPoint to);
+  [[nodiscard]] QPoint devicePointFor(const QPointF &logicalPoint) const;
   /** The measurement to draw: the held one if there is one, else the hover. */
   [[nodiscard]] SnapResult displayed() const;
   /** Widget-space rect covering the given inclusive device-pixel rect. */
@@ -84,6 +97,8 @@ private:
   void paintFrozenFrame(QPainter &painter);
   void paintMeasurement(QPainter &painter);
   void paintDragRect(QPainter &painter);
+  void paintRuler(QPainter &painter);
+  void paintGaps(QPainter &painter);
   void paintDimensions(QPainter &painter, const QRectF &box,
                        const QRect &deviceRect);
   void paintHint(QPainter &painter);
@@ -95,8 +110,15 @@ private:
   SnapResult hovered_;
   SnapResult held_;
   bool dragging_ = false;
+  /** A drag begun with Shift measures a distance instead of framing a region. */
+  bool rulerDragging_ = false;
   QPointF dragOrigin_;
   QPointF dragCurrent_;
+  QPoint rulerFrom_;
+  QPoint rulerTo_;
+  bool rulerValid_ = false;
+  bool showGaps_ = false;
+  GapResult gaps_;
   int tolerance_ = kDefaultTolerance;
   Unit unit_ = Unit::DevicePixels;
   bool busy_ = false;

@@ -3,6 +3,7 @@
 
 #include "capture.hpp"
 
+#include <QPointF>
 #include <QRect>
 #include <QRectF>
 #include <QString>
@@ -30,6 +31,22 @@ enum class Unit : std::uint8_t { DevicePixels, LogicalPoints };
  * that away would report two different elements as the same size.
  */
 [[nodiscard]] QString formatLength(qreal value, Unit unit);
+
+/** Converts a horizontal device-pixel length into the reported unit. */
+[[nodiscard]] qreal reportedWidth(qreal devicePixels, const CaptureData &capture,
+                                  Unit unit);
+
+/** Converts a vertical device-pixel length into the reported unit. */
+[[nodiscard]] qreal reportedHeight(qreal devicePixels,
+                                   const CaptureData &capture, Unit unit);
+
+/**
+ * Straight-line distance between two device-pixel points, in the reported
+ * unit. Both ends are converted before the distance is taken, so a display
+ * whose axes scale differently still reports a true diagonal.
+ */
+[[nodiscard]] qreal reportedDistance(QPointF from, QPointF to,
+                                     const CaptureData &capture, Unit unit);
 
 /** Formats a rect as `W × H` with its unit. */
 [[nodiscard]] QString formatSize(const QRect &deviceRect,

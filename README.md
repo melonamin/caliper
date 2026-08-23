@@ -9,12 +9,11 @@ A [PixelSnap](https://pixelsnap.com/)-style tool, native to Wayland.
 
 ## Status
 
-In progress. Element measuring works; the rest of the measuring modes are
-still to come.
+In progress. Element, distance, and gap measuring all work.
 
 - [x] Frozen-frame capture and overlay
 - [x] Snap to element bounds
-- [ ] Distance and gap measuring
+- [x] Distance and gap measuring
 - [ ] Magnifier and colour picker
 - [ ] Guides, crosshair, and pinned results
 
@@ -57,14 +56,21 @@ Hover anything and Caliper outlines it and reports its size. Drag a rough box
 around something and it snaps onto the object inside. Click to keep a
 measurement on screen while you move the cursor away.
 
+Shift-drag measures a distance instead, with both ends snapping onto the
+nearest edge — so a sloppy drag across a gap reports the gap, not wherever the
+mouse happened to start and stop. `G` answers the other half of the question,
+showing the clear space on all four sides of whatever is measured.
+
 | Key | Does |
 |---|---|
 | hover | Measure the element under the cursor |
 | drag | Snap a roughly drawn box onto the object inside it |
 | click | Keep the hovered measurement on screen |
+| shift-drag | Measure the distance between two points, ends snapping to edges |
+| `G` | Show the clear space on each side of the measured element |
 | `[` `]` / scroll | Tolerance down / up |
 | `S` | Switch between device pixels and logical points |
-| `Esc` | Drop the held measurement, or leave |
+| `Esc` | Drop the ruler, then the held measurement, then leave |
 | `q` | Leave |
 
 ### Tolerance

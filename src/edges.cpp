@@ -146,6 +146,83 @@ SnapResult snapRect(const QImage &frame, QPoint seed, int tolerance) {
   return result;
 }
 
+GapResult measureGaps(const QImage &frame, const QRect &element,
+                      int tolerance) {
+  GapResult gaps;
+  if (frame.isNull() || element.isEmpty())
+    return gaps;
+  const QRect bounds(QPoint(0, 0), frame.size());
+  if (!bounds.contains(element.center()))
+    return gaps;
+
+  const int threshold = toleranceThreshold(tolerance);
+  const int centerX = element.center().x();
+  const int centerY = element.center().y();
+
+  // Each side starts one pixel outside the element, so the reference colour is
+  // the surrounding surface rather than the element's own fill.
+  if (element.left() - 1 >= 0) {
+    const EdgeHit hit = scanToEdge(frame, QPoint(element.left() - 1, centerY),
+                                   QPoint(-1, 0), threshold);
+    gaps.left = element.left() - hit.position;
+    gaps.leftFound = hit.found;
+  }
+  if (element.right() + 1 < frame.width()) {
+    const EdgeHit hit = scanToEdge(frame, QPoint(element.right() + 1, centerY),
+                                   QPoint(1, 0), threshold);
+    gaps.right = hit.position - element.right();
+    gaps.rightFound = hit.found;
+  }
+  if (element.top() - 1 >= 0) {
+    const EdgeHit hit = scanToEdge(frame, QPoint(centerX, element.top() - 1),
+                                   QPoint(0, -1), threshold);
+    gaps.top = element.top() - hit.position;
+    gaps.topFound = hit.found;
+  }
+  if (element.bottom() + 1 < frame.height()) {
+    const EdgeHit hit = scanToEdge(frame, QPoint(centerX, element.bottom() + 1),
+                                   QPoint(0, 1), threshold);
+    gaps.bottom = hit.position - element.bottom();
+    gaps.bottomFound = hit.found;
+  }
+
+  gaps.valid = true;
+  return gaps;
+}
+
+QPoint snapEndpoint(const QImage &frame, QPoint point, Qt::Orientation axis,
+                    int radius, int tolerance) {
+  if (frame.isNull() || radius <= 0 || !inside(frame, point.x(), point.y()))
+    return point;
+
+  const int threshold = toleranceThreshold(tolerance);
+  const bool horizontal = axis == Qt::Horizontal;
+  const int origin = horizontal ? point.x() : point.y();
+  const int limit = horizontal ? frame.width() : frame.height();
+
+  // Nearest wins, so search outward in step and take the first hit on either
+  // side. A tie goes to the lower coordinate, which keeps the choice stable
+  // as the cursor drifts rather than flipping between two equal edges.
+  for (int distance = 0; distance <= radius; ++distance) {
+    for (const int candidate : {origin - distance, origin + distance}) {
+      if (candidate <= 0 || candidate >= limit)
+        continue;
+      const bool isEdge =
+          horizontal
+              ? channelDelta(scanline(frame, point.y())[candidate],
+                             scanline(frame, point.y())[candidate - 1]) >= threshold
+              : channelDelta(scanline(frame, candidate)[point.x()],
+                             scanline(frame, candidate - 1)[point.x()]) >= threshold;
+      if (isEdge)
+        return horizontal ? QPoint(candidate, point.y())
+                          : QPoint(point.x(), candidate);
+      if (distance == 0)
+        break;
+    }
+  }
+  return point;
+}
+
 SnapResult snapToBounds(const QImage &frame, const QRect &loose,
                         int tolerance) {
   SnapResult result;

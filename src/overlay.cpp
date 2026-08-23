@@ -23,6 +23,10 @@ constexpr qreal kDimensionGap = 11.0;
 constexpr qreal kDimensionCap = 4.0;
 /** A box smaller than this has no room for a dimension line beside it. */
 constexpr qreal kMinimumDimensionSpan = 26.0;
+/** How far a ruler endpoint will reach for an edge, in device pixels. */
+constexpr int kEndpointSnapRadius = 12;
+/** Half-length of the tick closing each end of a ruler. */
+constexpr qreal kRulerCap = 5.0;
 } // namespace
 
 CaliperOverlay::CaliperOverlay(CaptureData capture, QWidget *parent)
@@ -92,6 +96,34 @@ QRect CaliperOverlay::deviceRectFor(const QRectF &logicalRect) const {
                QPoint(qCeil(bottomRight.x()) - 1, qCeil(bottomRight.y()) - 1));
 }
 
+QPoint CaliperOverlay::devicePointFor(const QPointF &logicalPoint) const {
+  const QPointF device = capture_.toDevice(logicalPoint);
+  return {qFloor(device.x()), qFloor(device.y())};
+}
+
+Qt::Orientation CaliperOverlay::rulerAxis(QPoint from, QPoint to) {
+  const int dx = std::abs(to.x() - from.x());
+  const int dy = std::abs(to.y() - from.y());
+  return dx >= dy ? Qt::Horizontal : Qt::Vertical;
+}
+
+void CaliperOverlay::updateGaps() {
+  const SnapResult shown = displayed();
+  if (!showGaps_ || !shown.valid || !capture_.hasPixels()) {
+    gaps_ = {};
+    return;
+  }
+  gaps_ = measureGaps(capture_.source, shown.rect, tolerance_);
+}
+
+QString CaliperOverlay::currentRuler() const {
+  if (!rulerValid_)
+    return {};
+  return formatLength(
+      reportedDistance(QPointF(rulerFrom_), QPointF(rulerTo_), capture_, unit_),
+      unit_);
+}
+
 void CaliperOverlay::updateHover() {
   if (!capture_.hasPixels()) {
     hovered_ = {};
@@ -100,6 +132,7 @@ void CaliperOverlay::updateHover() {
   const QPointF device = capture_.toDevice(cursor_);
   hovered_ = snapRect(capture_.source,
                       QPoint(qFloor(device.x()), qFloor(device.y())), tolerance_);
+  updateGaps();
 }
 
 void CaliperOverlay::setTolerance(int tolerance) {
@@ -137,8 +170,14 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
     event->accept();
     // Escape backs out one step at a time: it drops a held measurement first,
     // so a mis-drag does not cost the whole session.
-    if (held_.valid && event->key() == Qt::Key_Escape) {
+    if (event->key() == Qt::Key_Escape && rulerValid_) {
+      rulerValid_ = false;
+      update();
+      return;
+    }
+    if (event->key() == Qt::Key_Escape && held_.valid) {
       held_ = {};
+      updateGaps();
       update();
       return;
     }
@@ -158,6 +197,12 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
                                         : Unit::DevicePixels;
     update();
     return;
+  case Qt::Key_G:
+    event->accept();
+    showGaps_ = !showGaps_;
+    updateGaps();
+    update();
+    return;
   default:
     break;
   }
@@ -166,10 +211,13 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
 
 void CaliperOverlay::mouseMoveEvent(QMouseEvent *event) {
   cursor_ = event->position();
-  if (dragging_)
+  if (dragging_) {
     dragCurrent_ = cursor_;
-  else
+    if (rulerDragging_)
+      rulerTo_ = devicePointFor(cursor_);
+  } else {
     updateHover();
+  }
   update();
   QWidget::mouseMoveEvent(event);
 }
@@ -181,9 +229,17 @@ void CaliperOverlay::mousePressEvent(QMouseEvent *event) {
   }
   event->accept();
   dragging_ = true;
+  rulerDragging_ = event->modifiers().testFlag(Qt::ShiftModifier);
   dragOrigin_ = event->position();
   dragCurrent_ = dragOrigin_;
-  held_ = {};
+  if (rulerDragging_) {
+    rulerFrom_ = devicePointFor(dragOrigin_);
+    rulerTo_ = rulerFrom_;
+    rulerValid_ = false;
+  } else {
+    held_ = {};
+    updateGaps();
+  }
   update();
 }
 
@@ -196,6 +252,26 @@ void CaliperOverlay::mouseReleaseEvent(QMouseEvent *event) {
   dragging_ = false;
   dragCurrent_ = event->position();
 
+  if (rulerDragging_) {
+    rulerDragging_ = false;
+    rulerTo_ = devicePointFor(dragCurrent_);
+    const QLineF span{QPointF(rulerFrom_), QPointF(rulerTo_)};
+    if (span.length() < kDragSlop) {
+      rulerValid_ = false;
+    } else if (capture_.hasPixels()) {
+      // Both ends move onto the edges bounding what was dragged across, so a
+      // gap reads as the gap rather than as wherever the mouse started.
+      const Qt::Orientation axis = rulerAxis(rulerFrom_, rulerTo_);
+      rulerFrom_ = snapEndpoint(capture_.source, rulerFrom_, axis,
+                                kEndpointSnapRadius, tolerance_);
+      rulerTo_ = snapEndpoint(capture_.source, rulerTo_, axis,
+                              kEndpointSnapRadius, tolerance_);
+      rulerValid_ = true;
+    }
+    update();
+    return;
+  }
+
   const QLineF travel(dragOrigin_, dragCurrent_);
   if (travel.length() < kDragSlop) {
     // A click keeps whatever the cursor was already measuring.
@@ -207,6 +283,7 @@ void CaliperOverlay::mouseReleaseEvent(QMouseEvent *event) {
                          deviceRectFor(QRectF(dragOrigin_, dragCurrent_)),
                          tolerance_);
   }
+  updateGaps();
   update();
 }
 
@@ -228,6 +305,8 @@ void CaliperOverlay::paintEvent(QPaintEvent *) {
   } else {
     paintDragRect(painter);
     paintMeasurement(painter);
+    paintGaps(painter);
+    paintRuler(painter);
   }
   paintHint(painter);
 }
@@ -242,7 +321,7 @@ void CaliperOverlay::paintFrozenFrame(QPainter &painter) {
 }
 
 void CaliperOverlay::paintDragRect(QPainter &painter) {
-  if (!dragging_)
+  if (!dragging_ || rulerDragging_)
     return;
   const QRectF loose = QRectF(dragOrigin_, dragCurrent_).normalized();
   if (loose.isEmpty())
@@ -260,7 +339,7 @@ void CaliperOverlay::paintMeasurement(QPainter &painter) {
   SnapResult shown = displayed();
   // While dragging, show what the drawn box would snap to, so the result is
   // visible before the button comes up.
-  if (dragging_ && capture_.hasPixels()) {
+  if (dragging_ && !rulerDragging_ && capture_.hasPixels()) {
     const QRectF loose = QRectF(dragOrigin_, dragCurrent_).normalized();
     shown = loose.width() >= kDragSlop && loose.height() >= kDragSlop
                 ? snapToBounds(capture_.source, deviceRectFor(loose), tolerance_)
@@ -336,6 +415,84 @@ void CaliperOverlay::paintDimensions(QPainter &painter, const QRectF &box,
   }
 }
 
+void CaliperOverlay::paintRuler(QPainter &painter) {
+  const bool live = rulerDragging_;
+  if (!live && !rulerValid_)
+    return;
+  const QPointF from = capture_.toLogical(QPointF(rulerFrom_));
+  const QPointF to = capture_.toLogical(QPointF(rulerTo_));
+  const QLineF line(from, to);
+  if (line.length() < 1.0)
+    return;
+
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing, true);
+  painter.setPen(QPen(theme::accent(), 1.0));
+  painter.drawLine(line);
+  // End caps sit across the line, so the two ends read as the thing measured
+  // rather than as an arrow pointing somewhere.
+  const QPointF across =
+      QLineF(line).normalVector().unitVector().p2() - line.p1();
+  painter.drawLine(from - across * kRulerCap, from + across * kRulerCap);
+  painter.drawLine(to - across * kRulerCap, to + across * kRulerCap);
+  painter.restore();
+
+  const QString text = formatLength(
+      reportedDistance(QPointF(rulerFrom_), QPointF(rulerTo_), capture_, unit_),
+      unit_);
+  theme::paintLabel(painter, text, line.center(), theme::Anchor::Centered,
+                    QRectF(rect()));
+}
+
+void CaliperOverlay::paintGaps(QPainter &painter) {
+  if (!showGaps_ || !gaps_.valid)
+    return;
+  const SnapResult shown = displayed();
+  if (!shown.valid)
+    return;
+
+  const QRectF box = logicalRectFor(shown.rect);
+  const QRectF bounds(rect());
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing, false);
+  painter.setPen(QPen(theme::accent(), 1.0, Qt::DotLine));
+
+  const auto drawGap = [&](bool found, int devicePixels, QPointF start,
+                           QPointF end, bool horizontal) {
+    if (!found || devicePixels <= 0)
+      return;
+    painter.drawLine(start, end);
+    const qreal reported = horizontal
+                               ? reportedWidth(devicePixels, capture_, unit_)
+                               : reportedHeight(devicePixels, capture_, unit_);
+    theme::paintLabel(painter, formatLength(reported, unit_),
+                      QLineF(start, end).center(), theme::Anchor::Centered,
+                      bounds);
+  };
+
+  const qreal midY = box.center().y();
+  const qreal midX = box.center().x();
+  drawGap(gaps_.leftFound, gaps_.left,
+          QPointF(box.left() - reportedWidth(gaps_.left, capture_,
+                                             Unit::LogicalPoints),
+                  midY),
+          QPointF(box.left(), midY), true);
+  drawGap(gaps_.rightFound, gaps_.right, QPointF(box.right(), midY),
+          QPointF(box.right() + reportedWidth(gaps_.right, capture_,
+                                              Unit::LogicalPoints),
+                  midY),
+          true);
+  drawGap(gaps_.topFound, gaps_.top,
+          QPointF(midX, box.top() - reportedHeight(gaps_.top, capture_,
+                                                   Unit::LogicalPoints)),
+          QPointF(midX, box.top()), false);
+  drawGap(gaps_.bottomFound, gaps_.bottom, QPointF(midX, box.bottom()),
+          QPointF(midX, box.bottom() + reportedHeight(gaps_.bottom, capture_,
+                                                      Unit::LogicalPoints)),
+          false);
+  painter.restore();
+}
+
 void CaliperOverlay::paintWaiting(QPainter &painter) {
   theme::paintLabel(painter, QStringLiteral("Capturing…"),
                     QRectF(rect()).center(), theme::Anchor::Centered,
@@ -349,6 +506,9 @@ QString CaliperOverlay::hintText() const {
   QStringList parts;
   parts << (held_.valid ? QStringLiteral("Esc clears")
                         : QStringLiteral("hover or drag to measure"));
+  parts << QStringLiteral("shift-drag measures");
+  parts << QStringLiteral("G gaps %1")
+               .arg(showGaps_ ? QStringLiteral("off") : QStringLiteral("on"));
   parts << QStringLiteral("[ ] tolerance %1").arg(tolerance_);
   parts << QStringLiteral("S %1")
                .arg(unit_ == Unit::DevicePixels ? QStringLiteral("points")
@@ -377,6 +537,8 @@ QImage CaliperOverlay::renderCurrentOutput() {
   } else {
     paintDragRect(painter);
     paintMeasurement(painter);
+    paintGaps(painter);
+    paintRuler(painter);
   }
   paintHint(painter);
   painter.end();

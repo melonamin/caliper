@@ -198,6 +198,136 @@ bool runSnapToBoundsSmoke(QString &error) {
   return true;
 }
 
+namespace {
+
+// Three cards on a page, with gaps chosen so every asserted number is a round
+// one: A sits 60px left of B, and 40px below C.
+const QRect kCardA(60, 80, 80, 60);   // x 60..139, y 80..139
+const QRect kCardB(200, 80, 80, 60);  // x 200..279
+const QRect kCardC(60, 20, 80, 20);   // y 20..39
+
+QImage neighboursFrame() {
+  return makeSyntheticCapture(
+             QSize(400, 300), 1.0, kPageWhite,
+             {SyntheticShape{kCardA, kCardBlue, QColor(), 0, 0},
+              SyntheticShape{kCardB, kCardBlue, QColor(), 0, 0},
+              SyntheticShape{kCardC, kCardBlue, QColor(), 0, 0}})
+      .source;
+}
+
+} // namespace
+
+bool runMeasureGapsSmoke(QString &error) {
+  const QImage frame = neighboursFrame();
+  const GapResult gaps = measureGaps(frame, kCardA, kDefaultTolerance);
+  if (!gaps.valid) {
+    error = QStringLiteral("Gaps around card A were not measured");
+    return false;
+  }
+
+  // A's right edge is at 139 and B starts at 200, so the clear space is 60.
+  if (!gaps.rightFound || gaps.right != 60) {
+    error = QStringLiteral("Right gap is %1 (found %2), expected 60 found")
+                .arg(gaps.right)
+                .arg(gaps.rightFound);
+    return false;
+  }
+  // C ends at 39 and A starts at 80, so 40 of clear space above.
+  if (!gaps.topFound || gaps.top != 40) {
+    error = QStringLiteral("Top gap is %1 (found %2), expected 40 found")
+                .arg(gaps.top)
+                .arg(gaps.topFound);
+    return false;
+  }
+  // Nothing lies left of or below A, so those runs reach the frame and must
+  // be reported as not found rather than as a measurement.
+  if (gaps.leftFound || gaps.bottomFound) {
+    error = QStringLiteral("Open sides claimed an edge: left found %1, "
+                           "bottom found %2")
+                .arg(gaps.leftFound)
+                .arg(gaps.bottomFound);
+    return false;
+  }
+
+  // Measuring from B must give the same 60 back, from the other direction.
+  const GapResult fromB = measureGaps(frame, kCardB, kDefaultTolerance);
+  if (!fromB.leftFound || fromB.left != 60) {
+    error = QStringLiteral("Gap measured from B is %1 (found %2), expected 60")
+                .arg(fromB.left)
+                .arg(fromB.leftFound);
+    return false;
+  }
+
+  if (measureGaps(QImage(), kCardA, kDefaultTolerance).valid) {
+    error = QStringLiteral("A null frame produced gaps");
+    return false;
+  }
+  if (measureGaps(frame, QRect(), kDefaultTolerance).valid) {
+    error = QStringLiteral("An empty element produced gaps");
+    return false;
+  }
+  return true;
+}
+
+bool runSnapEndpointSmoke(QString &error) {
+  const QImage frame = neighboursFrame();
+  const int row = kCardA.center().y();
+
+  // Five pixels short of B's left edge, with room to reach it.
+  const QPoint snapped =
+      snapEndpoint(frame, QPoint(195, row), Qt::Horizontal, 12, kDefaultTolerance);
+  if (snapped != QPoint(200, row)) {
+    error = QStringLiteral("Endpoint snapped to %1,%2, expected 200,%3")
+                .arg(snapped.x())
+                .arg(snapped.y())
+                .arg(row);
+    return false;
+  }
+
+  // Five pixels *inside* B, where the nearest edge lies backward and the next
+  // one forward is out of reach. Searching forward only would leave the point
+  // where it was, so this is what proves the search runs both ways.
+  const QPoint backward =
+      snapEndpoint(frame, QPoint(205, row), Qt::Horizontal, 12, kDefaultTolerance);
+  if (backward != QPoint(200, row)) {
+    error = QStringLiteral("Endpoint inside B snapped to %1,%2, expected "
+                           "200,%3 — the nearest edge is behind it")
+                .arg(backward.x())
+                .arg(backward.y())
+                .arg(row);
+    return false;
+  }
+
+  // Mid-gap with a short reach has nothing to snap to and must stay put,
+  // rather than being dragged to a far edge the user did not aim at.
+  const QPoint stranded =
+      snapEndpoint(frame, QPoint(170, row), Qt::Horizontal, 5, kDefaultTolerance);
+  if (stranded != QPoint(170, row)) {
+    error = QStringLiteral("Endpoint with no edge nearby moved to %1,%2")
+                .arg(stranded.x())
+                .arg(stranded.y());
+    return false;
+  }
+
+  // The vertical axis must snap rows, not columns.
+  const QPoint vertical = snapEndpoint(frame, QPoint(kCardA.center().x(), 76),
+                                       Qt::Vertical, 12, kDefaultTolerance);
+  if (vertical != QPoint(kCardA.center().x(), 80)) {
+    error = QStringLiteral("Vertical endpoint snapped to %1,%2, expected %3,80")
+                .arg(vertical.x())
+                .arg(vertical.y())
+                .arg(kCardA.center().x());
+    return false;
+  }
+
+  // Snapping must never move a point along the axis it is not working on.
+  if (vertical.x() != kCardA.center().x() || snapped.y() != row) {
+    error = QStringLiteral("Snapping moved the point off its axis");
+    return false;
+  }
+  return true;
+}
+
 bool runEdgeGuardSmoke(QString &error) {
   const QImage empty;
   if (snapRect(empty, QPoint(0, 0), kDefaultTolerance).valid) {

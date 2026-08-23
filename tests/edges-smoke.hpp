@@ -15,5 +15,11 @@
 /** Checks a loosely drawn rectangle snaps onto the object inside it. */
 [[nodiscard]] bool runSnapToBoundsSmoke(QString &error);
 
+/** Checks the clear space around an element is measured correctly. */
+[[nodiscard]] bool runMeasureGapsSmoke(QString &error);
+
+/** Checks a ruler endpoint lands on the nearest edge, or stays put. */
+[[nodiscard]] bool runSnapEndpointSmoke(QString &error);
+
 /** Checks degenerate inputs are refused rather than crashing. */
 [[nodiscard]] bool runEdgeGuardSmoke(QString &error);

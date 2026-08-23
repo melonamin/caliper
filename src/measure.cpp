@@ -1,6 +1,8 @@
 /** @fileoverview Measurement units and their presentation. */
 #include "measure.hpp"
 
+#include <QLineF>
+
 #include <cmath>
 
 namespace {
@@ -36,6 +38,29 @@ QRectF reportedRect(const QRect &deviceRect, const CaptureData &capture,
   const QPointF bottomRight = capture.toLogical(
       QPointF(deviceRect.right() + 1, deviceRect.bottom() + 1));
   return QRectF(topLeft, bottomRight);
+}
+
+qreal reportedWidth(qreal devicePixels, const CaptureData &capture, Unit unit) {
+  if (unit == Unit::DevicePixels)
+    return devicePixels;
+  const qreal scale = capture.deviceScaleX();
+  return scale > 0 ? devicePixels / scale : devicePixels;
+}
+
+qreal reportedHeight(qreal devicePixels, const CaptureData &capture,
+                     Unit unit) {
+  if (unit == Unit::DevicePixels)
+    return devicePixels;
+  const qreal scale = capture.deviceScaleY();
+  return scale > 0 ? devicePixels / scale : devicePixels;
+}
+
+qreal reportedDistance(QPointF from, QPointF to, const CaptureData &capture,
+                       Unit unit) {
+  const QPointF start =
+      unit == Unit::DevicePixels ? from : capture.toLogical(from);
+  const QPointF end = unit == Unit::DevicePixels ? to : capture.toLogical(to);
+  return QLineF(start, end).length();
 }
 
 QString formatLength(qreal value, Unit unit) {

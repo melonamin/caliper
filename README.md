@@ -32,7 +32,16 @@ That installs the dependencies through `omarchy-pkg-add`, builds, and puts
 Then bind it. In `~/.config/hypr/bindings.conf`:
 
 ```
-bindd = SUPER SHIFT, M, Measure on screen, exec, caliper
+bindd = SUPER ALT, M, Measure on screen, exec, caliper
+```
+
+`SUPER + SHIFT` is nearly full in a stock Omarchy — `SUPER + SHIFT + M` is
+Music — which is why the default sits on `SUPER + ALT`, alongside other
+overlay tools. Hyprland silently ignores a bind another one already owns, so
+check before picking your own:
+
+```bash
+hyprctl binds -j | jq -r '.[] | "\(.modmask) \(.key) \(.description)"'
 ```
 
 ## Requirements

@@ -10,6 +10,8 @@
 #include "measure-smoke.hpp"
 #include "overlay-smoke.hpp"
 
+#include "theme.hpp"
+
 #include <QApplication>
 
 #include <cstdio>
@@ -26,10 +28,15 @@ struct Check {
 
 int main(int argc, char **argv) {
   const QApplication application(argc, argv);
+  // Whatever theme this machine happens to have must not decide whether the
+  // checks pass, so the palette is pinned before anything runs.
+  theme::loadOmarchyTheme(QColor(QStringLiteral("#ff375f")));
 
   const Check checks[] = {
       {"coordinate space", runCoordinateSpaceSmoke, 70},
       {"runtime directory", runRuntimeDirectorySmoke, 71},
+      {"cursor seeding", runCursorSeedSmoke, 97},
+      {"theme parsing", runThemeParseSmoke, 96},
       {"save annotated", runSaveAnnotatedSmoke, 95},
       {"edge primitives", runEdgePrimitivesSmoke, 75},
       {"snap rect", runSnapRectSmoke, 76},

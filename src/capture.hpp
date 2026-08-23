@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QImage>
+#include <QPoint>
 #include <QPointF>
 #include <QRect>
 #include <QSize>
@@ -58,6 +59,23 @@ struct CaptureData {
 
 /** Convenience: probes the focused monitor, then captures its pixels. */
 [[nodiscard]] bool captureFocusedMonitor(CaptureData &capture, QString &error);
+
+/**
+ * Reads the pointer's position in layout coordinates from Hyprland.
+ *
+ * The overlay cannot wait for a motion event to learn where the cursor is: a
+ * pointer already sitting still when the surface maps produces none, and the
+ * overlay would show nothing until the mouse was nudged.
+ */
+[[nodiscard]] bool probeCursorPosition(QPoint &position, QString &error);
+
+/**
+ * Converts a pointer position in layout coordinates to one local to a
+ * monitor. A monitor whose origin is not 0,0 — any second display — would
+ * otherwise put the cursor off the overlay entirely.
+ */
+[[nodiscard]] QPointF localCursorFor(const QPoint &layoutPosition,
+                                     const MonitorInfo &monitor);
 
 /** Creates or repairs a private directory owned by the current user. */
 [[nodiscard]] bool ensurePrivateDirectory(const QString &path);

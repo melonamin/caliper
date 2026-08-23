@@ -43,6 +43,7 @@ CaliperOverlay::CaliperOverlay(CaptureData capture, QWidget *parent)
     if (job.ok) {
       capture_ = job.capture;
       setStatus(QString());
+      seedCursorFromPointer();
       updateHover();
     } else {
       setStatus(job.error);
@@ -144,6 +145,15 @@ QString CaliperOverlay::currentRuler() const {
   return formatLength(
       reportedDistance(QPointF(rulerFrom_), QPointF(rulerTo_), capture_, unit_),
       unit_);
+}
+
+void CaliperOverlay::seedCursorFromPointer() {
+  QPoint global;
+  QString error;
+  if (!probeCursorPosition(global, error))
+    return;
+  // Hyprland reports layout coordinates; the widget covers one monitor.
+  cursor_ = localCursorFor(global, capture_.monitor);
 }
 
 void CaliperOverlay::updateHover() {

@@ -9,6 +9,7 @@
 #include "loupe.hpp"
 #include "measure.hpp"
 #include "overlay.hpp"
+#include "theme.hpp"
 
 #include <LayerShellQt/Window>
 
@@ -119,6 +120,12 @@ int runProbe() {
   report[QStringLiteral("capturedWidth")] = capture.source.width();
   report[QStringLiteral("capturedHeight")] = capture.source.height();
   report[QStringLiteral("workspace")] = capture.monitor.workspaceId;
+  QPoint cursor;
+  QString cursorError;
+  if (probeCursorPosition(cursor, cursorError)) {
+    report[QStringLiteral("cursorX")] = cursor.x();
+    report[QStringLiteral("cursorY")] = cursor.y();
+  }
   std::printf("%s\n",
               QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
   return 0;
@@ -276,7 +283,21 @@ int main(int argc, char **argv) {
       QStringLiteral("rgb"),
       QStringLiteral("With --color-at --copy, copy rgb(r, g, b) rather than hex."));
   parser.addOption(rgbOption);
+  const QCommandLineOption accentOption(
+      QStringLiteral("accent"),
+      QStringLiteral("Colour for the measurement marks, as #rrggbb. Defaults "
+                     "to the current Omarchy theme's accent."),
+      QStringLiteral("colour"));
+  parser.addOption(accentOption);
   parser.process(application);
+
+  const QColor accentOverride =
+      parser.isSet(accentOption) ? QColor(parser.value(accentOption)) : QColor();
+  if (parser.isSet(accentOption) && !accentOverride.isValid()) {
+    std::fprintf(stderr, "--accent wants a colour like #ff375f\n");
+    return 2;
+  }
+  theme::loadOmarchyTheme(accentOverride);
 
   const int tolerance = parser.value(toleranceOption).toInt();
 

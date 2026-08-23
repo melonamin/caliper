@@ -3,6 +3,7 @@
 
 #include "capture.hpp"
 #include "synthetic.hpp"
+#include "theme.hpp"
 
 #include <QColor>
 #include <QDir>
@@ -81,6 +82,95 @@ bool runCoordinateSpaceSmoke(QString &error) {
                            "an identity fallback")
                 .arg(safe.x())
                 .arg(safe.y());
+    return false;
+  }
+  return true;
+}
+
+bool runCursorSeedSmoke(QString &error) {
+  MonitorInfo primary;
+  primary.geometry = QRect(0, 0, 2560, 1440);
+  const QPointF onPrimary = localCursorFor(QPoint(100, 200), primary);
+  if (onPrimary != QPointF(100, 200)) {
+    error = QStringLiteral("On the first monitor the cursor moved to %1,%2")
+                .arg(onPrimary.x())
+                .arg(onPrimary.y());
+    return false;
+  }
+
+  // A second monitor starts partway across the layout. Without subtracting
+  // its origin the cursor lands off the overlay and nothing is measured.
+  MonitorInfo secondary;
+  secondary.geometry = QRect(2560, 0, 1920, 1080);
+  const QPointF onSecondary = localCursorFor(QPoint(2660, 200), secondary);
+  if (onSecondary != QPointF(100, 200)) {
+    error = QStringLiteral("On a monitor at x=2560 the cursor mapped to %1,%2, "
+                           "expected 100,200")
+                .arg(onSecondary.x())
+                .arg(onSecondary.y());
+    return false;
+  }
+
+  // A monitor stacked below behaves the same way on the other axis.
+  MonitorInfo below;
+  below.geometry = QRect(0, 1440, 2560, 1440);
+  const QPointF onBelow = localCursorFor(QPoint(100, 1640), below);
+  if (onBelow != QPointF(100, 200)) {
+    error = QStringLiteral("On a monitor at y=1440 the cursor mapped to %1,%2")
+                .arg(onBelow.x())
+                .arg(onBelow.y());
+    return false;
+  }
+  return true;
+}
+
+bool runThemeParseSmoke(QString &error) {
+  // Shaped exactly like a shipped theme, including the near-miss keys that a
+  // prefix match would pick up by mistake.
+  const QString contents = QStringLiteral(
+      "mode = \"dark\"\n"
+      "\n"
+      "accent = \"#7aa2f7\"\n"
+      "selection = \"#292e42\"\n"
+      "\n"
+      // The longer keys come first on purpose: a loose match asked for
+      // `background` would answer with whichever it reaches first, and only
+      // this ordering makes that visible.
+      "dark_background = \"#13141c\"\n"
+      "lighter_background = \"#24283b\"\n"
+      "background = \"#1a1b26\"\n");
+
+  if (theme::parseThemeValue(contents, QStringLiteral("accent")) !=
+      QStringLiteral("#7aa2f7")) {
+    error = QStringLiteral("Accent read as \"%1\"")
+                .arg(theme::parseThemeValue(contents, QStringLiteral("accent")));
+    return false;
+  }
+  if (theme::parseThemeValue(contents, QStringLiteral("mode")) !=
+      QStringLiteral("dark")) {
+    error = QStringLiteral("Mode read as \"%1\"")
+                .arg(theme::parseThemeValue(contents, QStringLiteral("mode")));
+    return false;
+  }
+  // `background` must not answer with `dark_background`'s value, nor the
+  // other way round.
+  if (theme::parseThemeValue(contents, QStringLiteral("background")) !=
+      QStringLiteral("#1a1b26")) {
+    error = QStringLiteral("background matched a longer key: \"%1\"")
+                .arg(theme::parseThemeValue(contents, QStringLiteral("background")));
+    return false;
+  }
+  if (theme::parseThemeValue(contents, QStringLiteral("dark_background")) !=
+      QStringLiteral("#13141c")) {
+    error = QStringLiteral("dark_background was not found on its own line");
+    return false;
+  }
+  if (!theme::parseThemeValue(contents, QStringLiteral("nonexistent")).isEmpty()) {
+    error = QStringLiteral("A missing key returned a value");
+    return false;
+  }
+  if (!theme::parseThemeValue(QString(), QStringLiteral("accent")).isEmpty()) {
+    error = QStringLiteral("An empty file returned a value");
     return false;
   }
   return true;

@@ -101,6 +101,7 @@ private:
     QString error;
   };
 
+  void seedCursorFromPointer();
   void updateHover();
   void updateGaps();
   /** The axis a ruler is measuring along, from its dominant direction. */

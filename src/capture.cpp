@@ -221,6 +221,39 @@ bool probeFocusedMonitor(MonitorInfo &monitor, QString &error) {
   return true;
 }
 
+QPointF localCursorFor(const QPoint &layoutPosition,
+                       const MonitorInfo &monitor) {
+  return QPointF(layoutPosition - monitor.geometry.topLeft());
+}
+
+bool probeCursorPosition(QPoint &position, QString &error) {
+  const ProcessResult result =
+      runProcess(QStringLiteral("hyprctl"), {QStringLiteral("cursorpos")}, {}, 2000);
+  if (!result.finished || result.exitCode != 0) {
+    error = QStringLiteral("Could not read the cursor position");
+    return false;
+  }
+  // hyprctl prints "x, y".
+  const QStringList parts =
+      QString::fromUtf8(result.output).trimmed().split(QLatin1Char(','));
+  if (parts.size() != 2) {
+    error = QStringLiteral("Unexpected cursor position: %1")
+                .arg(QString::fromUtf8(result.output).trimmed());
+    return false;
+  }
+  bool xOk = false;
+  bool yOk = false;
+  const int x = parts.at(0).trimmed().toInt(&xOk);
+  const int y = parts.at(1).trimmed().toInt(&yOk);
+  if (!xOk || !yOk) {
+    error = QStringLiteral("Unexpected cursor position: %1")
+                .arg(QString::fromUtf8(result.output).trimmed());
+    return false;
+  }
+  position = {x, y};
+  return true;
+}
+
 bool captureMonitorPixels(const MonitorInfo &monitor, CaptureData &capture,
                           QString &error) {
   capture.monitor = monitor;

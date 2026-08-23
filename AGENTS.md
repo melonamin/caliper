@@ -30,7 +30,7 @@ cursor: element bounds, gaps between elements, colours, guides.
 | `src/loupe.cpp/.hpp` | Magnifier, colour sampling, and its placement |
 | `src/measure.cpp/.hpp` | Units and how a measurement is worded |
 | `src/overlay.cpp/.hpp` | The measuring surface: input, modes, painting |
-| `src/theme.cpp/.hpp` | Palette, fonts, and the label chip painter |
+| `src/theme.cpp/.hpp` | Palette read from the Omarchy theme, fonts, label chips |
 | `tests/synthetic.cpp/.hpp` | Synthetic captures with known geometry, for compositor-free tests |
 | `tests/capture-smoke.cpp` | Unit checks: coordinate spaces, runtime directory |
 | `tests/edges-smoke.cpp` | Detection against frames with known geometry |
@@ -102,6 +102,11 @@ hyprctl layers | grep caliper
   the cursor, and the widget behaves as though the mouse never arrived. Use
   `moveCursorTo` in `tests/overlay-smoke.cpp`, which primes from a neighbouring
   point.
+- **The overlay must not wait for a motion event to know where the cursor is.**
+  A pointer already sitting still when the surface maps produces none, so the
+  cursor is seeded from `hyprctl cursorpos` once the capture lands. Without it
+  Caliper shows nothing until the mouse is nudged, which looks like a dead
+  overlay.
 - `caliper --measure-at X,Y` runs detection over real screen content with no
   overlay, which is the only way to check the detector against something other
   than a synthetic frame. Cross-check a result by scanning the same grim

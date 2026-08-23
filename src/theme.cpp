@@ -1,9 +1,12 @@
 /** @fileoverview Caliper's palette, fonts, and label chip painter. */
 #include "theme.hpp"
 
+#include <QDir>
+#include <QFile>
 #include <QFontMetricsF>
 #include <QPainter>
 #include <QPainterPath>
+#include <QStandardPaths>
 
 #include <algorithm>
 
@@ -14,9 +17,59 @@ constexpr qreal kLabelRadius = 4.0;
 constexpr qreal kLabelGap = 8.0;
 } // namespace
 
+namespace {
+
+/** Used until a theme is read, and whenever there is none. */
+const QColor kFallbackAccent = QColor(0xff, 0x37, 0x5f);
+
+QColor loadedAccent = kFallbackAccent;
+bool loadedLight = false;
+bool themeLoaded = false;
+
+} // namespace
+
 namespace theme {
 
-QColor accent() { return QColor(0xff, 0x37, 0x5f); }
+QString parseThemeValue(const QString &contents, const QString &key) {
+  for (const QString &line : contents.split(QLatin1Char('\n'))) {
+    const QString trimmed = line.trimmed();
+    const qsizetype equals = trimmed.indexOf(QLatin1Char('='));
+    if (equals < 0)
+      continue;
+    // The key must match whole, or `background` would answer for
+    // `dark_background` and every theme would read as the wrong colour.
+    if (trimmed.left(equals).trimmed() != key)
+      continue;
+    QString value = trimmed.mid(equals + 1).trimmed();
+    value.remove(QLatin1Char('"'));
+    return value.trimmed();
+  }
+  return {};
+}
+
+void loadOmarchyTheme(const QColor &accentOverride) {
+  if (!themeLoaded) {
+    themeLoaded = true;
+    const QString path =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation))
+            .filePath(QStringLiteral("omarchy/current/theme/colors.toml"));
+    QFile file(path);
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      const QString contents = QString::fromUtf8(file.readAll());
+      const QColor themeAccent(parseThemeValue(contents, QStringLiteral("accent")));
+      if (themeAccent.isValid())
+        loadedAccent = themeAccent;
+      loadedLight =
+          parseThemeValue(contents, QStringLiteral("mode")) == QStringLiteral("light");
+    }
+  }
+  if (accentOverride.isValid())
+    loadedAccent = accentOverride;
+}
+
+bool isLightTheme() { return loadedLight; }
+
+QColor accent() { return loadedAccent; }
 
 QColor accentSoft() {
   QColor color = accent();
@@ -24,13 +77,24 @@ QColor accentSoft() {
   return color;
 }
 
-QColor labelBackground() { return QColor(0x11, 0x12, 0x16, 0xf2); }
+QColor labelBackground() {
+  return loadedLight ? QColor(0xf7, 0xf7, 0xf9, 0xf2)
+                     : QColor(0x11, 0x12, 0x16, 0xf2);
+}
 
-QColor labelText() { return QColor(0xf5, 0xf6, 0xf8); }
+QColor labelText() {
+  return loadedLight ? QColor(0x14, 0x15, 0x1a) : QColor(0xf5, 0xf6, 0xf8);
+}
 
-QColor labelMuted() { return QColor(0x9a, 0x9d, 0xa8); }
+QColor labelMuted() {
+  return loadedLight ? QColor(0x5a, 0x5d, 0x68) : QColor(0x9a, 0x9d, 0xa8);
+}
 
-QColor scrim() { return QColor(0, 0, 0, 0x18); }
+QColor scrim() {
+  // A light theme sits over light content, where a dark veil reads as dirt;
+  // lifting it instead keeps the frozen frame looking untouched either way.
+  return loadedLight ? QColor(255, 255, 255, 0x14) : QColor(0, 0, 0, 0x18);
+}
 
 QFont labelFont() {
   QFont font;

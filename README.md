@@ -9,13 +9,7 @@ A [PixelSnap](https://pixelsnap.com/)-style tool, native to Wayland.
 
 ## Status
 
-All the measuring modes are in. Polish and a tagged release are what remain.
-
-- [x] Frozen-frame capture and overlay
-- [x] Snap to element bounds
-- [x] Distance and gap measuring
-- [x] Magnifier and colour picker
-- [x] Guides, crosshair, and pinned results
+Feature complete at v0.1.0. Everything below works and is covered by tests.
 
 ## Install
 
@@ -101,6 +95,7 @@ textured content. It starts at 20.
 | `--copy` | With `--color-at`, put the value on the clipboard |
 | `--rgb` | With `--copy`, copy `rgb(r, g, b)` rather than hex |
 | `--tolerance N` | Edge tolerance, 0 to 100 |
+| `--accent #rrggbb` | Colour for the marks; defaults to your Omarchy theme's accent |
 | `--probe` | Capture the focused monitor and report what landed as JSON |
 | `--version` | Print the version |
 
@@ -118,6 +113,13 @@ $ caliper --color-at 642,738 --copy
 {"b":103,"copied":true,"g":72,"hex":"#3a4867","r":58,"rgb":"rgb(58, 72, 103)"}
 ```
 
+## Appearance
+
+Caliper reads the accent colour and light/dark mode from your current Omarchy
+theme, so its marks match the desktop they are drawn over and the labels stay
+readable on a light theme. `--accent '#ff375f'` overrides it when you want the
+marks to stand out from whatever is on screen instead of blending in.
+
 ## How it measures
 
 Everything is counted in the pixels of the captured frame, not in the logical
@@ -130,6 +132,14 @@ converts into device pixels first.
 Freezing is deliberate rather than a limitation worked around. One captured
 frame means a measurement can never race an animation, a scroll, or a video,
 and the number under the cursor never changes while you read it.
+
+Tolerance decides where an edge is. It is the amount of colour variation still
+counted as one surface, so raising it walks past shading and drop shadows to
+stop only at hard boundaries, and lowering it catches faint ones at the cost of
+stopping early on textured content.
+
+Caliper measures the focused monitor. Measuring across two displays is not
+supported.
 
 ## Credits
 

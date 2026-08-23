@@ -22,19 +22,22 @@ cd caliper
 That installs the dependencies through `omarchy-pkg-add`, builds, and puts
 `caliper` in `~/.local/bin`.
 
-Then bind it. In `~/.config/hypr/bindings.conf`:
+Run `caliper` from a terminal to try it, then bind it. In
+`~/.config/hypr/bindings.lua`:
 
+```lua
+o.bind("SUPER + ALT + M", "Measure on screen", "caliper")
 ```
-bindd = SUPER ALT, M, Measure on screen, exec, caliper
-```
+
+Then `hyprctl reload`.
 
 `SUPER + SHIFT` is nearly full in a stock Omarchy — `SUPER + SHIFT + M` is
 Music — which is why the default sits on `SUPER + ALT`, alongside other
 overlay tools. Hyprland silently ignores a bind another one already owns, so
-check before picking your own:
+check what is free before picking your own:
 
 ```bash
-hyprctl binds -j | jq -r '.[] | "\(.modmask) \(.key) \(.description)"'
+omarchy menu keybindings --print
 ```
 
 ## Requirements

@@ -9,5 +9,8 @@
 /** Checks the guide nearest a point is found, and none when too far. */
 [[nodiscard]] bool runGuideNearSmoke(QString &error);
 
+/** Checks frames draw, grid at the right fractions, and hit-test sanely. */
+[[nodiscard]] bool runFrameSmoke(QString &error);
+
 /** Checks every control command's effect and reply. */
 [[nodiscard]] bool runSessionCommandSmoke(QString &error);

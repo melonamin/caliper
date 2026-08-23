@@ -24,10 +24,114 @@ int guideNear(const Session &session, const QPoint &layoutPoint, int radius) {
   return best;
 }
 
+
+QVector<qreal> gridFractions(FrameGrid grid) {
+  switch (grid) {
+  case FrameGrid::Thirds:
+    return {1.0 / 3.0, 2.0 / 3.0};
+  case FrameGrid::GoldenRatio:
+    // The golden section and its mirror, so the frame reads the same either
+    // way up.
+    return {0.381966, 0.618034};
+  case FrameGrid::None:
+    break;
+  }
+  return {};
+}
+
+FrameHit frameHitTest(const Session &session, const QPoint &layoutPoint,
+                      int handleRadius) {
+  // Later frames are drawn on top, so they are tested first.
+  for (int i = static_cast<int>(session.frames.size()) - 1; i >= 0; --i) {
+    const QRect &rect = session.frames.at(i).rect;
+    const QVector<QPair<QPoint, FrameHandle>> corners = {
+        {rect.topLeft(), FrameHandle::TopLeft},
+        {rect.topRight(), FrameHandle::TopRight},
+        {rect.bottomLeft(), FrameHandle::BottomLeft},
+        {rect.bottomRight(), FrameHandle::BottomRight}};
+    for (const auto &[corner, handle] : corners) {
+      if ((layoutPoint - corner).manhattanLength() <= handleRadius * 2)
+        return {i, handle};
+    }
+    if (rect.contains(layoutPoint))
+      return {i, FrameHandle::Body};
+  }
+  return {};
+}
+
+QRect dragFrame(const QRect &frame, FrameHandle handle, const QPoint &delta) {
+  // Small enough to be fiddly, large enough to still have grabbable corners.
+  constexpr int kMinimumSide = 16;
+  QRect moved = frame;
+  switch (handle) {
+  case FrameHandle::Body:
+    moved.translate(delta);
+    return moved;
+  case FrameHandle::TopLeft:
+    moved.setTopLeft(frame.topLeft() + delta);
+    break;
+  case FrameHandle::TopRight:
+    moved.setTopRight(frame.topRight() + delta);
+    break;
+  case FrameHandle::BottomLeft:
+    moved.setBottomLeft(frame.bottomLeft() + delta);
+    break;
+  case FrameHandle::BottomRight:
+    moved.setBottomRight(frame.bottomRight() + delta);
+    break;
+  case FrameHandle::None:
+    return frame;
+  }
+  // A drag past the opposite edge would otherwise invert the rect, which then
+  // fails every contains() test and can never be grabbed again.
+  moved = moved.normalized();
+  if (moved.width() < kMinimumSide)
+    moved.setWidth(kMinimumSide);
+  if (moved.height() < kMinimumSide)
+    moved.setHeight(kMinimumSide);
+  return moved;
+}
+
 void paintSession(QPainter &painter, const Session &session,
                   const QRect &monitorGeometry, int highlightedGuide) {
   painter.save();
   painter.setRenderHint(QPainter::Antialiasing, false);
+
+  for (int i = 0; i < session.frames.size(); ++i) {
+    const Frame &frame = session.frames.at(i);
+    const QRect local = frame.rect.translated(-monitorGeometry.topLeft());
+    if (!local.intersects(QRect(QPoint(0, 0), monitorGeometry.size())))
+      continue;
+
+    painter.setPen(QPen(theme::accent(), 1.0));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(local.adjusted(0, 0, -1, -1));
+
+    const QVector<qreal> fractions = gridFractions(frame.grid);
+    if (!fractions.isEmpty()) {
+      QColor gridColor = theme::accent();
+      gridColor.setAlphaF(0.45f);
+      painter.setPen(QPen(gridColor, 1.0, Qt::DashLine));
+      for (const qreal fraction : fractions) {
+        const int x = local.left() + qRound(local.width() * fraction);
+        const int y = local.top() + qRound(local.height() * fraction);
+        painter.drawLine(x, local.top(), x, local.bottom());
+        painter.drawLine(local.left(), y, local.right(), y);
+      }
+    }
+
+    const QString caption =
+        frame.label.isEmpty()
+            ? QStringLiteral("%1 × %2").arg(frame.rect.width()).arg(frame.rect.height())
+            : QStringLiteral("%1  %2 × %3")
+                  .arg(frame.label)
+                  .arg(frame.rect.width())
+                  .arg(frame.rect.height());
+    theme::paintLabel(painter, caption,
+                      QPointF(local.center().x(), local.top()),
+                      theme::Anchor::Above,
+                      QRectF(QPointF(), QSizeF(monitorGeometry.size())));
+  }
 
   for (int i = 0; i < session.guides.size(); ++i) {
     const Guide &guide = session.guides.at(i);
@@ -95,6 +199,48 @@ CommandOutcome applySessionCommand(const Session &session,
     outcome.reply = {{QStringLiteral("ok"), true},
                      {QStringLiteral("guides"), outcome.session.guides.size()},
                      {QStringLiteral("position"), position}};
+    return outcome;
+  }
+
+  if (name == QStringLiteral("frame")) {
+    Frame frame;
+    if (command.contains(QStringLiteral("width"))) {
+      frame.rect = QRect(command.value(QStringLiteral("x")).toInt(),
+                         command.value(QStringLiteral("y")).toInt(),
+                         command.value(QStringLiteral("width")).toInt(),
+                         command.value(QStringLiteral("height")).toInt());
+      if (frame.rect.width() <= 0 || frame.rect.height() <= 0)
+        return fail(QStringLiteral("a frame needs a positive width and height"));
+    } else if (context.cursorKnown) {
+      // A new frame is centred on the pointer, so it appears where the eye
+      // already is rather than at a corner of the layout.
+      constexpr QSize kDefaultSize(480, 320);
+      frame.rect = QRect(context.cursor - QPoint(kDefaultSize.width() / 2,
+                                                 kDefaultSize.height() / 2),
+                         kDefaultSize);
+    } else {
+      return fail(QStringLiteral("could not find the pointer"));
+    }
+
+    const QString gridName = command.value(QStringLiteral("grid")).toString();
+    if (!gridName.isEmpty()) {
+      if (gridName == QStringLiteral("thirds"))
+        frame.grid = FrameGrid::Thirds;
+      else if (gridName == QStringLiteral("golden"))
+        frame.grid = FrameGrid::GoldenRatio;
+      else if (gridName != QStringLiteral("none"))
+        return fail(QStringLiteral("grid must be thirds, golden or none"));
+    }
+    frame.label = command.value(QStringLiteral("label")).toString();
+
+    outcome.session.frames.append(frame);
+    outcome.sessionChanged = true;
+    outcome.reply = {{QStringLiteral("ok"), true},
+                     {QStringLiteral("frames"), outcome.session.frames.size()},
+                     {QStringLiteral("x"), frame.rect.x()},
+                     {QStringLiteral("y"), frame.rect.y()},
+                     {QStringLiteral("width"), frame.rect.width()},
+                     {QStringLiteral("height"), frame.rect.height()}};
     return outcome;
   }
 

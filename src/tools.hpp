@@ -6,6 +6,9 @@
 #include <QJsonObject>
 #include <QPoint>
 #include <QRect>
+#include <QVector>
+
+#include <cstdint>
 
 class QPainter;
 
@@ -29,6 +32,38 @@ void paintSession(QPainter &painter, const Session &session,
  */
 [[nodiscard]] int guideNear(const Session &session, const QPoint &layoutPoint,
                             int radius);
+
+/** Which part of a frame a point has hold of. */
+enum class FrameHandle : std::uint8_t {
+  None,
+  Body,
+  TopLeft,
+  TopRight,
+  BottomLeft,
+  BottomRight
+};
+
+struct FrameHit {
+  int index = -1;
+  FrameHandle handle = FrameHandle::None;
+};
+
+/**
+ * Finds which frame a layout point has hold of, and by which part. Corners win
+ * over the body so a frame can still be resized where the two overlap, and
+ * later frames win over earlier ones so the one drawn on top is the one
+ * grabbed.
+ */
+[[nodiscard]] FrameHit frameHitTest(const Session &session,
+                                    const QPoint &layoutPoint,
+                                    int handleRadius);
+
+/** Moves or resizes a frame by a handle, keeping it a sane size. */
+[[nodiscard]] QRect dragFrame(const QRect &frame, FrameHandle handle,
+                              const QPoint &delta);
+
+/** The fractions along an axis where a grid draws its lines. */
+[[nodiscard]] QVector<qreal> gridFractions(FrameGrid grid);
 
 /** What the caller knows when a command arrives. */
 struct CommandContext {

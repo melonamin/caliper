@@ -8,6 +8,9 @@
 #include <QJsonObject>
 #include <QPainter>
 
+#include <algorithm>
+#include <cmath>
+
 namespace {
 
 /**
@@ -54,6 +57,21 @@ bool rowDrawn(const QImage &image, int y) {
       ++lit;
   }
   return lit > image.width() / 3;
+}
+
+/**
+ * Lit pixels in a column between two rows. Frames cover only part of a
+ * monitor, so the whole-column test used for guides cannot see them.
+ */
+int columnLitBetween(const QImage &image, int x, int fromY, int toY) {
+  if (x < 0 || x >= image.width())
+    return 0;
+  int lit = 0;
+  for (int y = std::max(0, fromY); y <= std::min(image.height() - 1, toY); ++y) {
+    if (image.pixelColor(x, y) != QColor(Qt::black))
+      ++lit;
+  }
+  return lit;
 }
 
 } // namespace
@@ -143,6 +161,158 @@ bool runGuideNearSmoke(QString &error) {
   }
   if (guideNear(Session{}, QPoint(300, 300), 6) != -1) {
     error = QStringLiteral("An empty session returned a guide");
+    return false;
+  }
+  return true;
+}
+
+bool runFrameSmoke(QString &error) {
+  // Thirds must be exactly thirds, and golden must be the section and its
+  // mirror — a grid that is merely close is worse than none.
+  const QVector<qreal> thirds = gridFractions(FrameGrid::Thirds);
+  if (thirds.size() != 2 || std::abs(thirds.at(0) - 1.0 / 3.0) > 0.0001 ||
+      std::abs(thirds.at(1) - 2.0 / 3.0) > 0.0001) {
+    error = QStringLiteral("Thirds are not at 1/3 and 2/3");
+    return false;
+  }
+  const QVector<qreal> golden = gridFractions(FrameGrid::GoldenRatio);
+  if (golden.size() != 2 ||
+      std::abs(golden.at(0) + golden.at(1) - 1.0) > 0.0001 ||
+      std::abs(golden.at(1) - 0.618034) > 0.0001) {
+    error = QStringLiteral("Golden fractions are not the section and mirror");
+    return false;
+  }
+  if (!gridFractions(FrameGrid::None).isEmpty()) {
+    error = QStringLiteral("A frame with no grid produced lines");
+    return false;
+  }
+
+  Session session;
+  session.frames = {Frame{QRect(100, 200, 400, 300), FrameGrid::None, {}}};
+  const QImage drawn = paintOn(session, kLeftMonitor);
+  // The outline sits on the frame's own edges: a solid line down both sides
+  // for the frame's full height.
+  const int leftEdge = columnLitBetween(drawn, 100, 200, 499);
+  const int rightEdge = columnLitBetween(drawn, 499, 200, 499);
+  if (leftEdge < 250 || rightEdge < 250) {
+    error = QStringLiteral("The frame outline is not on its edges: %1 lit on "
+                           "the left, %2 on the right, of 300")
+                .arg(leftEdge)
+                .arg(rightEdge);
+    return false;
+  }
+  // Just outside the frame there should be nothing.
+  if (columnLitBetween(drawn, 90, 200, 499) != 0) {
+    error = QStringLiteral("Something was drawn outside the frame");
+    return false;
+  }
+
+  // A thirds grid puts an interior line a third of the way across.
+  Session gridded;
+  gridded.frames = {Frame{QRect(100, 200, 300, 300), FrameGrid::Thirds, {}}};
+  const QImage withGrid = paintOn(gridded, kLeftMonitor);
+  const int gridColumn = columnLitBetween(withGrid, 200, 200, 499);
+  if (gridColumn < 100) {
+    error = QStringLiteral("A thirds grid drew no line at one third across: "
+                           "%1 lit")
+                .arg(gridColumn);
+    return false;
+  }
+  // Without a grid the same column holds only where the frame's own top and
+  // bottom edges cross it, which is a couple of pixels rather than a line.
+  Session plain;
+  plain.frames = {Frame{QRect(100, 200, 300, 300), FrameGrid::None, {}}};
+  const int plainColumn =
+      columnLitBetween(paintOn(plain, kLeftMonitor), 200, 200, 499);
+  if (plainColumn > 8) {
+    error = QStringLiteral("A frame with no grid drew an interior line: %1 lit")
+                .arg(plainColumn);
+    return false;
+  }
+
+  // A frame on a monitor whose origin is not 0,0 must be shifted into that
+  // monitor's own coordinates. Two monitors both starting at x=0 would never
+  // show the difference.
+  Session onRight;
+  onRight.frames = {Frame{QRect(2700, 200, 300, 200), FrameGrid::None, {}}};
+  const QImage right = paintOn(onRight, kRightMonitor);
+  const int rightLeftEdge = columnLitBetween(right, 140, 200, 399);
+  if (rightLeftEdge < 150) {
+    error = QStringLiteral("A frame at layout x=2700 was not drawn at local "
+                           "x=140 on the right monitor: %1 lit of 200")
+                .arg(rightLeftEdge);
+    return false;
+  }
+
+  // A frame on another monitor must not be drawn here.
+  Session elsewhere;
+  elsewhere.frames = {Frame{QRect(3000, 200, 400, 300), FrameGrid::None, {}}};
+  const QImage blank = paintOn(elsewhere, kLeftMonitor);
+  for (int x = 0; x < blank.width(); x += 41) {
+    if (columnLitBetween(blank, x, 0, blank.height() - 1) > 0) {
+      error = QStringLiteral("A frame on another monitor was drawn at x=%1")
+                  .arg(x);
+      return false;
+    }
+  }
+
+  // Corners win over the body, or a frame could be moved but never resized.
+  Session hit;
+  hit.frames = {Frame{QRect(100, 100, 200, 200), FrameGrid::None, {}}};
+  if (frameHitTest(hit, QPoint(200, 200), 6).handle != FrameHandle::Body) {
+    error = QStringLiteral("The middle of a frame did not grab its body");
+    return false;
+  }
+  if (frameHitTest(hit, QPoint(100, 100), 6).handle != FrameHandle::TopLeft) {
+    error = QStringLiteral("A corner did not grab its handle");
+    return false;
+  }
+  if (frameHitTest(hit, QPoint(900, 900), 6).index != -1) {
+    error = QStringLiteral("A point outside every frame grabbed one");
+    return false;
+  }
+
+  // The frame drawn on top is the one grabbed.
+  Session stacked;
+  stacked.frames = {Frame{QRect(0, 0, 400, 400), FrameGrid::None, {}},
+                    Frame{QRect(100, 100, 100, 100), FrameGrid::None, {}}};
+  if (frameHitTest(stacked, QPoint(150, 150), 6).index != 1) {
+    error = QStringLiteral("The lower frame was grabbed through the upper one");
+    return false;
+  }
+
+  // Dragging the body moves it without changing its size.
+  const QRect body =
+      dragFrame(QRect(100, 100, 200, 150), FrameHandle::Body, QPoint(30, -20));
+  if (body != QRect(130, 80, 200, 150)) {
+    error = QStringLiteral("Dragging the body gave %1,%2 %3x%4")
+                .arg(body.x()).arg(body.y()).arg(body.width()).arg(body.height());
+    return false;
+  }
+
+  // Dragging a corner past its opposite must pivot the frame to the other
+  // side, keeping the size the drag describes. Merely refusing to invert
+  // would collapse it to the minimum and lose the drag entirely.
+  const QRect crossed = dragFrame(QRect(100, 100, 200, 150),
+                                  FrameHandle::BottomRight, QPoint(-400, -400));
+  if (!crossed.isValid() || crossed.normalized() != crossed) {
+    error = QStringLiteral("The dragged frame is not normalised");
+    return false;
+  }
+  if (crossed.width() < 150 || crossed.height() < 200) {
+    error = QStringLiteral("A corner dragged past its opposite collapsed the "
+                           "frame to %1x%2 instead of pivoting")
+                .arg(crossed.width()).arg(crossed.height());
+    return false;
+  }
+
+  // A drag that only shrinks must still stop at the minimum rather than
+  // vanishing, so the corners stay grabbable.
+  const QRect tiny = dragFrame(QRect(100, 100, 200, 150),
+                               FrameHandle::BottomRight, QPoint(-195, -145));
+  if (tiny.width() < 8 || tiny.height() < 8) {
+    error = QStringLiteral("A shrinking drag left a frame of %1x%2")
+                .arg(tiny.width()).arg(tiny.height());
     return false;
   }
   return true;
@@ -265,6 +435,55 @@ bool runSessionCommandSmoke(QString &error) {
       context);
   if (!quit.quitRequested) {
     error = QStringLiteral("quit did not ask to quit");
+    return false;
+  }
+
+  // A frame with no size lands centred on the pointer.
+  const CommandOutcome framed = applySessionCommand(
+      Session{},
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("frame")},
+                  {QStringLiteral("grid"), QStringLiteral("thirds")}},
+      context);
+  if (!framed.reply.value(QStringLiteral("ok")).toBool() ||
+      framed.session.frames.size() != 1) {
+    error = QStringLiteral("Adding a frame failed");
+    return false;
+  }
+  if (framed.session.frames.at(0).grid != FrameGrid::Thirds) {
+    error = QStringLiteral("The requested grid was not applied");
+    return false;
+  }
+  // QRect counts inclusive pixels, so an even-sided rect has no exact middle
+  // and center() lands a pixel short. Within one pixel is centred.
+  const QPoint offset =
+      framed.session.frames.at(0).rect.center() - context.cursor;
+  if (std::abs(offset.x()) > 1 || std::abs(offset.y()) > 1) {
+    error = QStringLiteral("A new frame sits %1,%2 from the pointer")
+                .arg(offset.x())
+                .arg(offset.y());
+    return false;
+  }
+
+  // A named grid that means nothing is refused rather than quietly ignored.
+  const CommandOutcome badGrid = applySessionCommand(
+      Session{},
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("frame")},
+                  {QStringLiteral("grid"), QStringLiteral("plaid")}},
+      context);
+  if (badGrid.reply.value(QStringLiteral("ok")).toBool()) {
+    error = QStringLiteral("An unknown grid name was accepted");
+    return false;
+  }
+
+  // An explicit but empty rect is refused; it would draw nothing.
+  const CommandOutcome flat = applySessionCommand(
+      Session{},
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("frame")},
+                  {QStringLiteral("x"), 0}, {QStringLiteral("y"), 0},
+                  {QStringLiteral("width"), 0}, {QStringLiteral("height"), 10}},
+      context);
+  if (flat.reply.value(QStringLiteral("ok")).toBool()) {
+    error = QStringLiteral("A zero-width frame was accepted");
     return false;
   }
 

@@ -121,13 +121,23 @@ protected:
     const QRectF bounds(rect());
     theme::paintLabel(
         painter,
-        QStringLiteral("Editing guides — drag to move, Delete removes, Esc done"),
+        QStringLiteral("Editing — drag to move, G cycles a frame's grid, "
+                       "Delete removes, Esc done"),
         QPointF(bounds.center().x(), bounds.top() + 30.0),
         theme::Anchor::Centered, bounds);
   }
 
   void mouseMoveEvent(QMouseEvent *event) override {
     const QPoint layoutPoint = event->position().toPoint() + monitorGeometry_.topLeft();
+    if (frameDrag_.index >= 0 && frameDrag_.index < session_.frames.size()) {
+      session_.frames[frameDrag_.index].rect =
+          dragFrame(session_.frames.at(frameDrag_.index).rect,
+                    frameDrag_.handle, layoutPoint - lastDragPoint_);
+      lastDragPoint_ = layoutPoint;
+      owner_->setSession(session_);
+      update();
+      return;
+    }
     if (dragging_ >= 0 && dragging_ < session_.guides.size()) {
       Guide &guide = session_.guides[dragging_];
       guide.position = guide.orientation == Qt::Vertical ? layoutPoint.x()
@@ -137,18 +147,26 @@ protected:
       return;
     }
     hovered_ = guideNear(session_, layoutPoint, kGuideGrabRadius);
+    hoveredFrame_ = frameHitTest(session_, layoutPoint, kGuideGrabRadius).index;
     update();
   }
 
   void mousePressEvent(QMouseEvent *event) override {
     event->accept();
     const QPoint layoutPoint = event->position().toPoint() + monitorGeometry_.topLeft();
+    lastDragPoint_ = layoutPoint;
+    // A guide sitting exactly on a frame edge would otherwise be unreachable,
+    // so guides are tested first: they are the thinner target.
     dragging_ = guideNear(session_, layoutPoint, kGuideGrabRadius);
+    frameDrag_ = dragging_ >= 0
+                     ? FrameHit{}
+                     : frameHitTest(session_, layoutPoint, kGuideGrabRadius);
   }
 
   void mouseReleaseEvent(QMouseEvent *event) override {
     event->accept();
     dragging_ = -1;
+    frameDrag_ = {};
   }
 
   void keyPressEvent(QKeyEvent *event) override {
@@ -164,6 +182,23 @@ protected:
       if (hovered_ >= 0 && hovered_ < session_.guides.size()) {
         session_.guides.remove(hovered_);
         hovered_ = -1;
+      } else if (hoveredFrame_ >= 0 && hoveredFrame_ < session_.frames.size()) {
+        session_.frames.remove(hoveredFrame_);
+        hoveredFrame_ = -1;
+      } else {
+        return;
+      }
+      owner_->setSession(session_);
+      update();
+      return;
+    }
+    if (event->key() == Qt::Key_G) {
+      event->accept();
+      if (hoveredFrame_ >= 0 && hoveredFrame_ < session_.frames.size()) {
+        Frame &frame = session_.frames[hoveredFrame_];
+        frame.grid = frame.grid == FrameGrid::None      ? FrameGrid::Thirds
+                     : frame.grid == FrameGrid::Thirds  ? FrameGrid::GoldenRatio
+                                                        : FrameGrid::None;
         owner_->setSession(session_);
         update();
       }
@@ -178,6 +213,9 @@ private:
   QRect monitorGeometry_;
   int hovered_ = -1;
   int dragging_ = -1;
+  int hoveredFrame_ = -1;
+  FrameHit frameDrag_;
+  QPoint lastDragPoint_;
 };
 
 } // namespace

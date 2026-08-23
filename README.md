@@ -130,7 +130,11 @@ underneath while they stay put.
 caliper tools              # start them; they persist until stopped
 caliper guide vertical     # drop a guide at the pointer
 caliper guide horizontal
-caliper edit               # grab guides to move them; Delete removes, Esc done
+caliper frame              # a marker box centred on the pointer
+caliper frame thirds       # ...with a rule-of-thirds grid
+caliper frame golden       # ...or the golden section
+caliper edit               # drag things about; G cycles a frame's grid,
+                           # Delete removes, Esc done
 caliper clear              # remove everything
 caliper status             # what is on screen, as JSON
 caliper stop

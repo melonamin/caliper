@@ -2,9 +2,12 @@
 #include "overlay-smoke.hpp"
 
 #include "overlay.hpp"
+
+#include "edges.hpp"
 #include "synthetic.hpp"
 
 #include <QCoreApplication>
+#include <QWidget>
 #include <QImage>
 #include <QTimer>
 #include <QtTest/QTest>
@@ -22,6 +25,17 @@ CaptureData sceneCapture() {
   return makeSyntheticCapture(kLogicalSize, 2.0, QColor(0xf0, 0xf0, 0xf0),
                               {SyntheticShape{QRect(200, 160, 240, 120),
                                               kBlockFill, QColor(), 0, 0}});
+}
+
+/**
+ * QTest::mouseMove does nothing when the target equals the last simulated
+ * position, and that position is global state shared across checks — so a
+ * check whose first move repeats the previous check's last one silently never
+ * moves the cursor at all. Priming from a neighbouring point makes it land.
+ */
+void moveCursorTo(QWidget *widget, const QPoint &point) {
+  QTest::mouseMove(widget, point + QPoint(1, 1));
+  QTest::mouseMove(widget, point);
 }
 
 bool colorsClose(const QColor &a, const QColor &b, int tolerance) {
@@ -78,7 +92,7 @@ bool runOverlayCursorSmoke(QString &error) {
   overlay.resize(kLogicalSize);
   overlay.show();
 
-  QTest::mouseMove(&overlay, QPoint(160, 110));
+  moveCursorTo(&overlay, QPoint(160, 110));
   QCoreApplication::processEvents();
 
   const QPointF cursor = overlay.cursorPosition();
@@ -96,6 +110,151 @@ bool runOverlayCursorSmoke(QString &error) {
     error = QStringLiteral("Cursor maps to device (%1,%2), expected (320,220)")
                 .arg(device.x())
                 .arg(device.y());
+    return false;
+  }
+  return true;
+}
+
+bool runOverlayHoverMeasureSmoke(QString &error) {
+  CaliperOverlay overlay(sceneCapture());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  // The block sits at device 200,160 240x120, which is logical 100,80 120x60.
+  moveCursorTo(&overlay, QPoint(160, 110));
+  QCoreApplication::processEvents();
+
+  const SnapResult hovered = overlay.hovered();
+  if (!hovered.enclosed()) {
+    error = QStringLiteral("Hovering the block did not report a closed "
+                           "element: rect %1,%2 %3x%4 found l=%5 r=%6 t=%7 b=%8")
+                .arg(hovered.rect.x()).arg(hovered.rect.y())
+                .arg(hovered.rect.width()).arg(hovered.rect.height())
+                .arg(hovered.leftFound).arg(hovered.rightFound)
+                .arg(hovered.topFound).arg(hovered.bottomFound);
+    return false;
+  }
+  if (hovered.rect != QRect(200, 160, 240, 120)) {
+    error = QStringLiteral("Hover found device rect %1,%2 %3x%4, expected "
+                           "200,160 240x120")
+                .arg(hovered.rect.x())
+                .arg(hovered.rect.y())
+                .arg(hovered.rect.width())
+                .arg(hovered.rect.height());
+    return false;
+  }
+  if (overlay.currentMeasurement() != QStringLiteral("240 × 120 px")) {
+    error = QStringLiteral("Measurement read \"%1\", expected \"240 × 120 px\"")
+                .arg(overlay.currentMeasurement());
+    return false;
+  }
+
+  // S switches to the points the application itself laid the block out in.
+  QTest::keyClick(&overlay, Qt::Key_S);
+  QCoreApplication::processEvents();
+  if (overlay.currentMeasurement() != QStringLiteral("120 × 60 pt")) {
+    error = QStringLiteral("After S the measurement read \"%1\", expected "
+                           "\"120 × 60 pt\"")
+                .arg(overlay.currentMeasurement());
+    return false;
+  }
+
+  // Hovering blank page is not an element, so nothing should be reported.
+  moveCursorTo(&overlay, QPoint(20, 20));
+  QCoreApplication::processEvents();
+  if (!overlay.currentMeasurement().isEmpty()) {
+    error = QStringLiteral("Hovering blank page reported \"%1\"")
+                .arg(overlay.currentMeasurement());
+    return false;
+  }
+  return true;
+}
+
+bool runOverlayDragSnapSmoke(QString &error) {
+  CaliperOverlay overlay(sceneCapture());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  // A box drawn generously around the block must snap onto the block itself.
+  QTest::mousePress(&overlay, Qt::LeftButton, Qt::KeyboardModifiers(),
+                    QPoint(60, 50));
+  moveCursorTo(&overlay, QPoint(280, 180));
+  QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::KeyboardModifiers(),
+                      QPoint(280, 180));
+  QCoreApplication::processEvents();
+
+  const SnapResult held = overlay.held();
+  if (!held.valid) {
+    error = QStringLiteral("A drag around the block held no measurement");
+    return false;
+  }
+  if (held.rect != QRect(200, 160, 240, 120)) {
+    error = QStringLiteral("Drag snapped to %1,%2 %3x%4, expected "
+                           "200,160 240x120")
+                .arg(held.rect.x())
+                .arg(held.rect.y())
+                .arg(held.rect.width())
+                .arg(held.rect.height());
+    return false;
+  }
+
+  // A held measurement must survive the cursor moving away, which is the
+  // entire point of holding it.
+  moveCursorTo(&overlay, QPoint(20, 20));
+  QCoreApplication::processEvents();
+  if (overlay.currentMeasurement() != QStringLiteral("240 × 120 px")) {
+    error = QStringLiteral("Held measurement changed to \"%1\" when the "
+                           "cursor moved away")
+                .arg(overlay.currentMeasurement());
+    return false;
+  }
+
+  // Escape drops the held measurement before it ends the session.
+  QTest::keyClick(&overlay, Qt::Key_Escape);
+  QCoreApplication::processEvents();
+  if (overlay.held().valid) {
+    error = QStringLiteral("Escape did not drop the held measurement");
+    return false;
+  }
+  return true;
+}
+
+bool runOverlayToleranceSmoke(QString &error) {
+  CaliperOverlay overlay(sceneCapture());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  const int start = overlay.tolerance();
+  QTest::keyClick(&overlay, Qt::Key_BracketRight);
+  QCoreApplication::processEvents();
+  if (overlay.tolerance() <= start) {
+    error = QStringLiteral("] did not raise tolerance from %1").arg(start);
+    return false;
+  }
+  QTest::keyClick(&overlay, Qt::Key_BracketLeft);
+  QCoreApplication::processEvents();
+  if (overlay.tolerance() != start) {
+    error = QStringLiteral("[ did not undo ]: tolerance is %1, was %2")
+                .arg(overlay.tolerance())
+                .arg(start);
+    return false;
+  }
+
+  // Tolerance is a percentage and must stay one however long a key is held.
+  for (int i = 0; i < 40; ++i)
+    QTest::keyClick(&overlay, Qt::Key_BracketLeft);
+  QCoreApplication::processEvents();
+  if (overlay.tolerance() != 0) {
+    error = QStringLiteral("Tolerance floored at %1, expected 0")
+                .arg(overlay.tolerance());
+    return false;
+  }
+  for (int i = 0; i < 40; ++i)
+    QTest::keyClick(&overlay, Qt::Key_BracketRight);
+  QCoreApplication::processEvents();
+  if (overlay.tolerance() != 100) {
+    error = QStringLiteral("Tolerance capped at %1, expected 100")
+                .arg(overlay.tolerance());
     return false;
   }
   return true;

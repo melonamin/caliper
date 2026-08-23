@@ -8,8 +8,9 @@ CLANG_TIDY ?= clang-tidy
 CLAZY ?= clazy-standalone
 
 LINT_SOURCES := \
-	src/main.cpp src/capture.cpp src/overlay.cpp src/theme.cpp \
+	src/main.cpp src/capture.cpp src/edges.cpp src/measure.cpp src/overlay.cpp src/theme.cpp \
 	tests/smoke-main.cpp tests/synthetic.cpp tests/capture-smoke.cpp \
+	tests/edges-smoke.cpp tests/measure-smoke.cpp \
 	tests/overlay-smoke.cpp
 # Starts from omasnap's list, minus four checks that argue with deliberate
 # choices here: CaptureData is an aggregate on purpose, ensurePrivateDirectory

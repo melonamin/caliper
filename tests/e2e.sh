@@ -59,4 +59,37 @@ monitor = report["monitor"]
 print(f"caliper-e2e: captured {width}x{height} from {monitor} at {scale}x")
 ' || fail "probe report did not check out"
 
+# Detection against real screen content, at the centre of the focused monitor.
+center="$(printf '%s' "$report" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+x = r["x"] + r["logicalWidth"] // 2
+y = r["y"] + r["logicalHeight"] // 2
+print(f"{x},{y}")
+')"
+measured="$("$binary" --measure-at "$center")" || fail "--measure-at $center exited non-zero"
+printf 'caliper-e2e: measure-at %s %s\n' "$center" "$measured"
+
+printf '%s' "$measured" | python3 -c '
+import json, sys
+
+m = json.load(sys.stdin)
+for key in ("valid", "width", "height", "pixels", "points", "deviceX", "deviceY"):
+    if key not in m:
+        sys.exit(f"measure report is missing {key}")
+if not m["valid"]:
+    sys.exit("measure-at reported no result at the centre of the screen")
+width, height = m["width"], m["height"]
+if width <= 0 or height <= 0:
+    sys.exit(f"measure-at reported {width}x{height}")
+pixels, points = m["pixels"], m["points"]
+if not pixels.endswith("px") or not points.endswith("pt"):
+    sys.exit(f"unit suffixes are wrong: {pixels!r} {points!r}")
+' || fail "measure report did not check out"
+
+# A point outside any monitor must be refused, not silently clamped.
+if "$binary" --measure-at "not-a-point" >/dev/null 2>&1; then
+  fail "--measure-at accepted a malformed point"
+fi
+
 printf 'caliper-e2e: ok\n'

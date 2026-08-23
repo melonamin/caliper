@@ -5,6 +5,8 @@
  * (https://github.com/tobi/omasnap), MIT licensed.
  */
 #include "capture.hpp"
+#include "edges.hpp"
+#include "measure.hpp"
 #include "overlay.hpp"
 
 #include <LayerShellQt/Window>
@@ -121,6 +123,58 @@ int runProbe() {
   return 0;
 }
 
+/**
+ * Captures and reports what sits under one point, without showing anything.
+ * Scriptable on its own, and the only way to check detection against real
+ * screen content rather than a synthetic frame.
+ */
+int runMeasureAt(const QString &spec, int tolerance) {
+  const QStringList parts = spec.split(QLatin1Char(','));
+  bool xOk = false;
+  bool yOk = false;
+  const int x = parts.size() == 2 ? parts.at(0).trimmed().toInt(&xOk) : 0;
+  const int y = parts.size() == 2 ? parts.at(1).trimmed().toInt(&yOk) : 0;
+  if (!xOk || !yOk) {
+    std::fprintf(stderr, "--measure-at wants logical coordinates as X,Y\n");
+    return 2;
+  }
+
+  CaptureData capture;
+  QString error;
+  if (!captureFocusedMonitor(capture, error)) {
+    std::fprintf(stderr, "%s\n", qPrintable(error));
+    return 1;
+  }
+
+  // The point arrives in the layout coordinates hyprctl speaks, matching what
+  // the overlay would see from the pointer.
+  const QPointF local(x - capture.monitor.geometry.x(),
+                      y - capture.monitor.geometry.y());
+  const QPointF device = capture.toDevice(local);
+  const SnapResult snapped =
+      snapRect(capture.source, QPoint(qFloor(device.x()), qFloor(device.y())),
+               tolerance);
+
+  QJsonObject report;
+  report[QStringLiteral("monitor")] = capture.monitor.name;
+  report[QStringLiteral("tolerance")] = tolerance;
+  report[QStringLiteral("deviceX")] = qFloor(device.x());
+  report[QStringLiteral("deviceY")] = qFloor(device.y());
+  report[QStringLiteral("valid")] = snapped.valid;
+  report[QStringLiteral("enclosed")] = snapped.enclosed();
+  report[QStringLiteral("x")] = snapped.rect.x();
+  report[QStringLiteral("y")] = snapped.rect.y();
+  report[QStringLiteral("width")] = snapped.rect.width();
+  report[QStringLiteral("height")] = snapped.rect.height();
+  report[QStringLiteral("pixels")] =
+      formatSize(snapped.rect, capture, Unit::DevicePixels);
+  report[QStringLiteral("points")] =
+      formatSize(snapped.rect, capture, Unit::LogicalPoints);
+  std::printf("%s\n",
+              QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
+  return snapped.valid ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -143,10 +197,26 @@ int main(int argc, char **argv) {
       QStringLiteral("Capture the focused monitor and report what landed as "
                      "JSON, without showing the overlay."));
   parser.addOption(probeOption);
+  const QCommandLineOption measureOption(
+      QStringLiteral("measure-at"),
+      QStringLiteral("Report the element under the given logical X,Y as JSON, "
+                     "without showing the overlay."),
+      QStringLiteral("x,y"));
+  parser.addOption(measureOption);
+  const QCommandLineOption toleranceOption(
+      QStringLiteral("tolerance"),
+      QStringLiteral("Edge tolerance, 0 to 100 (default %1).")
+          .arg(kDefaultTolerance),
+      QStringLiteral("percent"), QString::number(kDefaultTolerance));
+  parser.addOption(toleranceOption);
   parser.process(application);
+
+  const int tolerance = parser.value(toleranceOption).toInt();
 
   if (parser.isSet(probeOption))
     return runProbe();
+  if (parser.isSet(measureOption))
+    return runMeasureAt(parser.value(measureOption), tolerance);
 
   // Without the layer-shell integration plugin Qt quietly falls back to xcb
   // and opens an ordinary XWayland window: no overlay, no keyboard grab, and
@@ -196,6 +266,7 @@ int main(int argc, char **argv) {
   application.setQuitOnLastWindowClosed(true);
 
   CaliperOverlay overlay(std::move(capture));
+  overlay.setTolerance(tolerance);
   QObject::connect(&overlay, &CaliperOverlay::captureReady, &overlay,
                    [](bool ok, const QString &captureError) {
                      if (ok)

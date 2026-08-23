@@ -9,11 +9,11 @@ A [PixelSnap](https://pixelsnap.com/)-style tool, native to Wayland.
 
 ## Status
 
-Early. Phase 1 of six is in: capture, the frozen overlay, and the coordinate
-plumbing every measurement rests on. Measuring itself lands next.
+In progress. Element measuring works; the rest of the measuring modes are
+still to come.
 
 - [x] Frozen-frame capture and overlay
-- [ ] Snap to element bounds
+- [x] Snap to element bounds
 - [ ] Distance and gap measuring
 - [ ] Magnifier and colour picker
 - [ ] Guides, crosshair, and pinned results
@@ -44,25 +44,45 @@ the layer-shell integration is missing.
 
 ## Use
 
+Hover anything and Caliper outlines it and reports its size. Drag a rough box
+around something and it snaps onto the object inside. Click to keep a
+measurement on screen while you move the cursor away.
+
 | Key | Does |
 |---|---|
-| `Esc` / `q` | Leave |
+| hover | Measure the element under the cursor |
+| drag | Snap a roughly drawn box onto the object inside it |
+| click | Keep the hovered measurement on screen |
+| `[` `]` / scroll | Tolerance down / up |
+| `S` | Switch between device pixels and logical points |
+| `Esc` | Drop the held measurement, or leave |
+| `q` | Leave |
 
-More arrives with the measuring phases.
+### Tolerance
+
+Tolerance is how much colour variation still counts as the same surface.
+Raising it walks past shading, gradients, and drop shadows to stop only at hard
+edges; lowering it catches faint boundaries at the cost of stopping early on
+textured content. It starts at 20.
 
 ### Command line
 
 | Flag | Does |
 |---|---|
-| `--probe` | Capture the focused monitor and report what landed as JSON, without showing the overlay |
+| `--measure-at X,Y` | Report the element under a logical screen coordinate as JSON, without showing the overlay |
+| `--tolerance N` | Edge tolerance, 0 to 100 |
+| `--probe` | Capture the focused monitor and report what landed as JSON |
 | `--version` | Print the version |
 
-`--probe` exists so the capture path can be checked end to end without a
-human watching a screen:
+These exist so the capture and detection paths can be checked end to end
+without a human watching a screen — and they make Caliper scriptable:
 
 ```console
 $ caliper --probe
-{"capturedHeight":2160,"capturedWidth":3840,"logicalHeight":1080,...}
+{"capturedHeight":2880,"capturedWidth":5120,"logicalHeight":1440,...}
+
+$ caliper --measure-at 642,738
+{"enclosed":true,"height":238,"pixels":"2522 × 238 px","points":"1261 × 119 pt",...}
 ```
 
 ## How it measures

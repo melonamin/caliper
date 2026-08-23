@@ -26,10 +26,14 @@ cursor: element bounds, gaps between elements, colours, guides.
 |---|---|
 | `src/main.cpp` | CLI, single-instance lock, signal handling, layer-shell setup |
 | `src/capture.cpp/.hpp` | Monitor discovery, frozen-frame grab, coordinate spaces |
+| `src/edges.cpp/.hpp` | Edge detection: ray scans, element snapping, bounds snapping |
+| `src/measure.cpp/.hpp` | Units and how a measurement is worded |
 | `src/overlay.cpp/.hpp` | The measuring surface: input, modes, painting |
 | `src/theme.cpp/.hpp` | Palette, fonts, and the label chip painter |
 | `tests/synthetic.cpp/.hpp` | Synthetic captures with known geometry, for compositor-free tests |
 | `tests/capture-smoke.cpp` | Unit checks: coordinate spaces, runtime directory |
+| `tests/edges-smoke.cpp` | Detection against frames with known geometry |
+| `tests/measure-smoke.cpp` | Unit conversion and formatting |
 | `tests/overlay-smoke.cpp` | Offscreen integration: render, cursor, Escape |
 | `tests/smoke-main.cpp` | Suite runner; one distinct exit code per check |
 | `tests/e2e.sh` | End-to-end against the live compositor |
@@ -90,6 +94,16 @@ hyprctl layers | grep caliper
   geometry, so an assertion can name the exact pixel it expected.
 - After adding a check, verify it can *fail*: break the behaviour it covers,
   confirm the right exit code, then restore.
+- **`QTest::mouseMove` does nothing when the target equals the last simulated
+  position**, and that position is global state shared across checks. A check
+  whose first move repeats the previous check's last one silently never moves
+  the cursor, and the widget behaves as though the mouse never arrived. Use
+  `moveCursorTo` in `tests/overlay-smoke.cpp`, which primes from a neighbouring
+  point.
+- `caliper --measure-at X,Y` runs detection over real screen content with no
+  overlay, which is the only way to check the detector against something other
+  than a synthetic frame. Cross-check a result by scanning the same grim
+  capture independently before trusting a change to `edges.cpp`.
 
 ## Release process
 

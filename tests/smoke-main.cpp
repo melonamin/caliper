@@ -5,6 +5,8 @@
  * without needing the log.
  */
 #include "capture-smoke.hpp"
+#include "edges-smoke.hpp"
+#include "measure-smoke.hpp"
 #include "overlay-smoke.hpp"
 
 #include <QApplication>
@@ -27,8 +29,17 @@ int main(int argc, char **argv) {
   const Check checks[] = {
       {"coordinate space", runCoordinateSpaceSmoke, 70},
       {"runtime directory", runRuntimeDirectorySmoke, 71},
+      {"edge primitives", runEdgePrimitivesSmoke, 75},
+      {"snap rect", runSnapRectSmoke, 76},
+      {"snap tolerance", runSnapToleranceSmoke, 77},
+      {"snap to bounds", runSnapToBoundsSmoke, 78},
+      {"edge guards", runEdgeGuardSmoke, 79},
+      {"measure formatting", runMeasureFormatSmoke, 80},
       {"overlay render", runOverlayRenderSmoke, 72},
       {"overlay cursor", runOverlayCursorSmoke, 73},
+      {"overlay hover measure", runOverlayHoverMeasureSmoke, 81},
+      {"overlay drag snap", runOverlayDragSnapSmoke, 82},
+      {"overlay tolerance", runOverlayToleranceSmoke, 83},
       // Escape runs an event loop, so it goes last.
       {"overlay escape", runOverlayEscapeSmoke, 74},
   };

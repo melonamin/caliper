@@ -11,6 +11,10 @@ find_package(LayerShellQt REQUIRED)
 set(CALIPER_CORE_SOURCES
   src/capture.cpp
   src/capture.hpp
+  src/edges.cpp
+  src/edges.hpp
+  src/measure.cpp
+  src/measure.hpp
   src/overlay.cpp
   src/overlay.hpp
   src/theme.cpp
@@ -39,6 +43,10 @@ qt_add_executable(caliper-smoke
   tests/synthetic.hpp
   tests/capture-smoke.cpp
   tests/capture-smoke.hpp
+  tests/edges-smoke.cpp
+  tests/edges-smoke.hpp
+  tests/measure-smoke.cpp
+  tests/measure-smoke.hpp
   tests/overlay-smoke.cpp
   tests/overlay-smoke.hpp
   ${CALIPER_CORE_SOURCES}

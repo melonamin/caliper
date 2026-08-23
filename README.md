@@ -135,6 +135,13 @@ caliper frame thirds       # ...with a rule-of-thirds grid
 caliper frame golden       # ...or the golden section
 caliper ruler horizontal   # a ruler bar with ticks, from the pointer
 caliper ruler vertical
+caliper overlay shot.png   # lay a mockup over the screen to compare against
+caliper overlay opacity 0.3
+caliper overlay nudge -1 0 # move it a pixel at a time
+caliper overlay scale 0.5
+caliper overlay hide
+caliper screen list        # device and viewport templates
+caliper screen iphone      # outline one, centred on the pointer
 caliper edit               # drag things about; G cycles a frame's grid,
                            # Delete removes, Esc done
 caliper clear              # remove everything

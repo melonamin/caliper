@@ -3,6 +3,7 @@
 
 #include "theme.hpp"
 
+#include <QJsonArray>
 #include <QPainter>
 
 #include <cmath>
@@ -92,6 +93,41 @@ QRect dragFrame(const QRect &frame, FrameHandle handle, const QPoint &delta) {
   return moved;
 }
 
+QVector<ScreenTemplate> screenTemplates() {
+  // Logical points, which is the space a responsive layout is written in. A
+  // phone's physical pixel count would be two or three times these and would
+  // outline something no CSS ever sees.
+  return {{QStringLiteral("iphone-se"), {375, 667}},
+          {QStringLiteral("iphone"), {393, 852}},
+          {QStringLiteral("iphone-max"), {430, 932}},
+          {QStringLiteral("android"), {412, 915}},
+          {QStringLiteral("ipad-mini"), {744, 1133}},
+          {QStringLiteral("ipad"), {820, 1180}},
+          {QStringLiteral("ipad-pro"), {1024, 1366}},
+          {QStringLiteral("laptop"), {1280, 800}},
+          {QStringLiteral("laptop-large"), {1440, 900}},
+          {QStringLiteral("desktop"), {1920, 1080}},
+          {QStringLiteral("desktop-wide"), {2560, 1440}},
+          {QStringLiteral("tv"), {3840, 2160}}};
+}
+
+ScreenTemplate screenTemplateFor(const QString &name) {
+  for (const ScreenTemplate &candidate : screenTemplates()) {
+    if (candidate.name.compare(name, Qt::CaseInsensitive) == 0)
+      return candidate;
+  }
+  return {};
+}
+
+QRect mockupRect(const MockupOverlay &mockup, const QSize &imageSize) {
+  if (imageSize.isEmpty())
+    return {};
+  const qreal scale = mockup.scale > 0.0 ? mockup.scale : 1.0;
+  return {mockup.at,
+          QSize(qMax(1, qRound(imageSize.width() * scale)),
+                qMax(1, qRound(imageSize.height() * scale)))};
+}
+
 int rulerTickHeight(int offset, int barThickness) {
   if (offset % 100 == 0)
     return barThickness;
@@ -108,6 +144,40 @@ void paintSession(QPainter &painter, const Session &session,
                   const QRect &monitorGeometry, int highlightedGuide) {
   painter.save();
   painter.setRenderHint(QPainter::Antialiasing, false);
+
+  if (session.mockup.visible && !session.mockup.path.isEmpty()) {
+    const QImage image(session.mockup.path);
+    if (!image.isNull()) {
+      const QRect target =
+          mockupRect(session.mockup, image.size())
+              .translated(-monitorGeometry.topLeft());
+      if (target.intersects(QRect(QPoint(0, 0), monitorGeometry.size()))) {
+        // Underneath every other mark: guides and frames are for checking the
+        // mockup against, so they have to stay visible on top of it.
+        painter.setOpacity(session.mockup.opacity);
+        painter.drawImage(target, image);
+        painter.setOpacity(1.0);
+      }
+    }
+  }
+
+  for (const ScreenOutline &screen : session.screens) {
+    const QRect local =
+        QRect(screen.at, screen.size).translated(-monitorGeometry.topLeft());
+    if (!local.intersects(QRect(QPoint(0, 0), monitorGeometry.size())))
+      continue;
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(theme::accent(), 2.0));
+    painter.drawRect(local.adjusted(0, 0, -1, -1));
+    theme::paintLabel(painter,
+                      QStringLiteral("%1  %2 × %3")
+                          .arg(screen.name)
+                          .arg(screen.size.width())
+                          .arg(screen.size.height()),
+                      QPointF(local.center().x(), local.top()),
+                      theme::Anchor::Below,
+                      QRectF(QPointF(), QSizeF(monitorGeometry.size())));
+  }
 
   constexpr int kRulerThickness = 26;
   for (const Ruler &ruler : session.rulers) {
@@ -321,6 +391,96 @@ CommandOutcome applySessionCommand(const Session &session,
     outcome.reply = {{QStringLiteral("ok"), true},
                      {QStringLiteral("rulers"), outcome.session.rulers.size()},
                      {QStringLiteral("length"), ruler.length}};
+    return outcome;
+  }
+
+  if (name == QStringLiteral("overlay")) {
+    MockupOverlay mockup = outcome.session.mockup;
+    const QString action = command.value(QStringLiteral("action")).toString();
+
+    if (action == QStringLiteral("show")) {
+      const QString path = command.value(QStringLiteral("path")).toString();
+      if (path.isEmpty())
+        return fail(QStringLiteral("overlay needs an image path"));
+      mockup.path = path;
+      mockup.visible = true;
+      if (command.contains(QStringLiteral("x")))
+        mockup.at = QPoint(command.value(QStringLiteral("x")).toInt(),
+                           command.value(QStringLiteral("y")).toInt());
+      else if (context.cursorKnown)
+        mockup.at = context.cursor;
+    } else if (action == QStringLiteral("hide")) {
+      mockup.visible = false;
+    } else if (action == QStringLiteral("opacity")) {
+      if (!command.value(QStringLiteral("value")).isDouble())
+        return fail(QStringLiteral("opacity needs a value between 0 and 1"));
+      mockup.opacity =
+          qBound(0.0, command.value(QStringLiteral("value")).toDouble(), 1.0);
+    } else if (action == QStringLiteral("scale")) {
+      const qreal value = command.value(QStringLiteral("value")).toDouble();
+      // A scale of zero or less collapses the image and cannot be undone by
+      // eye, since there would be nothing left to grab.
+      if (value <= 0.0)
+        return fail(QStringLiteral("scale must be greater than zero"));
+      mockup.scale = value;
+    } else if (action == QStringLiteral("nudge")) {
+      mockup.at += QPoint(command.value(QStringLiteral("dx")).toInt(),
+                          command.value(QStringLiteral("dy")).toInt());
+    } else {
+      return fail(QStringLiteral("overlay action must be show, hide, opacity, "
+                                 "scale or nudge"));
+    }
+
+    if (mockup.path.isEmpty())
+      mockup.visible = false;
+    if (mockup != outcome.session.mockup) {
+      outcome.session.mockup = mockup;
+      outcome.sessionChanged = true;
+    }
+    outcome.reply = {{QStringLiteral("ok"), true},
+                     {QStringLiteral("visible"), mockup.visible},
+                     {QStringLiteral("opacity"), mockup.opacity},
+                     {QStringLiteral("scale"), mockup.scale},
+                     {QStringLiteral("x"), mockup.at.x()},
+                     {QStringLiteral("y"), mockup.at.y()}};
+    return outcome;
+  }
+
+  if (name == QStringLiteral("screen")) {
+    const QString requested = command.value(QStringLiteral("name")).toString();
+    if (requested == QStringLiteral("list") || requested.isEmpty()) {
+      QJsonArray names;
+      for (const ScreenTemplate &candidate : screenTemplates()) {
+        names.append(QJsonObject{{QStringLiteral("name"), candidate.name},
+                                 {QStringLiteral("width"), candidate.size.width()},
+                                 {QStringLiteral("height"), candidate.size.height()}});
+      }
+      outcome.reply = {{QStringLiteral("ok"), true},
+                       {QStringLiteral("templates"), names}};
+      return outcome;
+    }
+
+    const ScreenTemplate found = screenTemplateFor(requested);
+    if (found.name.isEmpty())
+      return fail(QStringLiteral("unknown screen: %1").arg(requested));
+    if (!context.cursorKnown && !command.contains(QStringLiteral("x")))
+      return fail(QStringLiteral("could not find the pointer"));
+
+    // Centred on the pointer, so the outline appears around what is being
+    // checked rather than off in a corner.
+    const QPoint at = command.contains(QStringLiteral("x"))
+                          ? QPoint(command.value(QStringLiteral("x")).toInt(),
+                                   command.value(QStringLiteral("y")).toInt())
+                          : context.cursor - QPoint(found.size.width() / 2,
+                                                    found.size.height() / 2);
+    outcome.session.screens.append(
+        ScreenOutline{found.name, found.size, at});
+    outcome.sessionChanged = true;
+    outcome.reply = {{QStringLiteral("ok"), true},
+                     {QStringLiteral("screens"), outcome.session.screens.size()},
+                     {QStringLiteral("name"), found.name},
+                     {QStringLiteral("width"), found.size.width()},
+                     {QStringLiteral("height"), found.size.height()}};
     return outcome;
   }
 

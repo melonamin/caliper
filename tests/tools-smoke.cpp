@@ -5,8 +5,11 @@
 #include "tools.hpp"
 
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QDir>
 #include <QPainter>
+#include <QTemporaryDir>
 
 #include <algorithm>
 #include <cmath>
@@ -368,6 +371,261 @@ bool runRulerSmoke(QString &error) {
   if (columnLitBetween(paintOn(session, kLeftMonitor), 200, 300,
                        300 + kThickness - 1) != 0) {
     error = QStringLiteral("A ruler on the right monitor was drawn on the left");
+    return false;
+  }
+  return true;
+}
+
+bool runOverlayImageSmoke(QString &error) {
+  // Scale multiplies the image's own size; position is its top-left.
+  const MockupOverlay placed{QStringLiteral("/tmp/x.png"), QPoint(100, 50), 0.5,
+                             2.0, true};
+  const QRect doubled = mockupRect(placed, QSize(200, 100));
+  if (doubled != QRect(100, 50, 400, 200)) {
+    error = QStringLiteral("A 2x mockup landed at %1,%2 %3x%4")
+                .arg(doubled.x()).arg(doubled.y())
+                .arg(doubled.width()).arg(doubled.height());
+    return false;
+  }
+  // Even a tiny scale must leave something on screen to grab.
+  MockupOverlay minute = placed;
+  minute.scale = 0.0001;
+  if (mockupRect(minute, QSize(200, 100)).width() < 1) {
+    error = QStringLiteral("A tiny scale left nothing to see");
+    return false;
+  }
+  if (!mockupRect(placed, QSize()).isEmpty()) {
+    error = QStringLiteral("An empty image produced a rect");
+    return false;
+  }
+
+  // Write a real image and check it actually reaches the surface.
+  const QTemporaryDir directory;
+  if (!directory.isValid()) {
+    error = QStringLiteral("Could not create a temporary image directory");
+    return false;
+  }
+  const QString path =
+      QDir(directory.path()).filePath(QStringLiteral("mockup.png"));
+  QImage source(80, 60, QImage::Format_RGB32);
+  source.fill(QColor(0xff, 0xff, 0xff));
+  if (!source.save(path, "PNG")) {
+    error = QStringLiteral("Could not write a test mockup");
+    return false;
+  }
+
+  Session session;
+  session.mockup = MockupOverlay{path, QPoint(200, 300), 1.0, 1.0, true};
+  const QImage drawn = paintOn(session, kLeftMonitor);
+  if (drawn.pixelColor(240, 330) == QColor(Qt::black)) {
+    error = QStringLiteral("The mockup was not drawn where it was placed");
+    return false;
+  }
+  if (drawn.pixelColor(100, 100) != QColor(Qt::black)) {
+    error = QStringLiteral("The mockup was drawn outside its own rect");
+    return false;
+  }
+
+  // Hidden means hidden, even with a path still set.
+  Session hidden = session;
+  hidden.mockup.visible = false;
+  if (paintOn(hidden, kLeftMonitor).pixelColor(240, 330) != QColor(Qt::black)) {
+    error = QStringLiteral("A hidden mockup was still drawn");
+    return false;
+  }
+
+  // Opacity has to reach the paint: a half-opaque white on black must land
+  // grey rather than white.
+  Session faint = session;
+  faint.mockup.opacity = 0.5;
+  const int lit = paintOn(faint, kLeftMonitor).pixelColor(240, 330).red();
+  const int solid = drawn.pixelColor(240, 330).red();
+  if (lit >= solid || lit < 40) {
+    error = QStringLiteral("Opacity did not reach the paint: %1 against %2")
+                .arg(lit).arg(solid);
+    return false;
+  }
+
+  CommandContext context;
+  context.cursor = QPoint(400, 500);
+
+  // Showing an image with no path is refused rather than leaving an empty
+  // overlay marked visible.
+  const CommandOutcome pathless = applySessionCommand(
+      Session{},
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("overlay")},
+                  {QStringLiteral("action"), QStringLiteral("show")}},
+      context);
+  if (pathless.reply.value(QStringLiteral("ok")).toBool()) {
+    error = QStringLiteral("An overlay with no path was accepted");
+    return false;
+  }
+
+  const CommandOutcome shown = applySessionCommand(
+      Session{},
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("overlay")},
+                  {QStringLiteral("action"), QStringLiteral("show")},
+                  {QStringLiteral("path"), path}},
+      context);
+  if (!shown.session.mockup.visible ||
+      shown.session.mockup.at != context.cursor) {
+    error = QStringLiteral("Showing a mockup did not place it at the pointer");
+    return false;
+  }
+
+  // Nudging moves it by a delta, which is what an arrow-key bind sends.
+  const CommandOutcome nudged = applySessionCommand(
+      shown.session,
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("overlay")},
+                  {QStringLiteral("action"), QStringLiteral("nudge")},
+                  {QStringLiteral("dx"), -3}, {QStringLiteral("dy"), 5}},
+      context);
+  if (nudged.session.mockup.at != context.cursor + QPoint(-3, 5)) {
+    error = QStringLiteral("Nudging moved the mockup to %1,%2")
+                .arg(nudged.session.mockup.at.x())
+                .arg(nudged.session.mockup.at.y());
+    return false;
+  }
+
+  // Opacity is clamped; scale at or below zero is refused outright.
+  const CommandOutcome loud = applySessionCommand(
+      shown.session,
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("overlay")},
+                  {QStringLiteral("action"), QStringLiteral("opacity")},
+                  {QStringLiteral("value"), 4.0}},
+      context);
+  if (loud.session.mockup.opacity > 1.0) {
+    error = QStringLiteral("Opacity was not clamped: %1")
+                .arg(loud.session.mockup.opacity);
+    return false;
+  }
+  const CommandOutcome collapsed = applySessionCommand(
+      shown.session,
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("overlay")},
+                  {QStringLiteral("action"), QStringLiteral("scale")},
+                  {QStringLiteral("value"), 0.0}},
+      context);
+  if (collapsed.reply.value(QStringLiteral("ok")).toBool()) {
+    error = QStringLiteral("A zero scale was accepted");
+    return false;
+  }
+
+  const CommandOutcome hiddenAgain = applySessionCommand(
+      shown.session,
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("overlay")},
+                  {QStringLiteral("action"), QStringLiteral("hide")}},
+      context);
+  if (hiddenAgain.session.mockup.visible) {
+    error = QStringLiteral("hide left the mockup visible");
+    return false;
+  }
+  return true;
+}
+
+bool runScreenTemplateSmoke(QString &error) {
+  const QVector<ScreenTemplate> templates = screenTemplates();
+  if (templates.size() < 8) {
+    error = QStringLiteral("Only %1 screen templates offered")
+                .arg(templates.size());
+    return false;
+  }
+  for (const ScreenTemplate &candidate : templates) {
+    if (candidate.name.isEmpty() || candidate.size.width() <= 0 ||
+        candidate.size.height() <= 0) {
+      error = QStringLiteral("Template \"%1\" has no usable size")
+                  .arg(candidate.name);
+      return false;
+    }
+    // These are logical points, not device pixels. A phone listed at its
+    // physical resolution would outline something no layout ever sees.
+    if (candidate.size.width() > 4000) {
+      error = QStringLiteral("Template \"%1\" is %2 wide, which looks like "
+                             "device pixels rather than points")
+                  .arg(candidate.name)
+                  .arg(candidate.size.width());
+      return false;
+    }
+  }
+
+  // Names resolve regardless of case, and an unknown one resolves to nothing.
+  if (screenTemplateFor(QStringLiteral("IPHONE")).size !=
+      screenTemplateFor(QStringLiteral("iphone")).size) {
+    error = QStringLiteral("Template lookup is case sensitive");
+    return false;
+  }
+  if (!screenTemplateFor(QStringLiteral("nokia-3310")).name.isEmpty()) {
+    error = QStringLiteral("An unknown template resolved to something");
+    return false;
+  }
+
+  // The outline is drawn at the size it names.
+  Session session;
+  session.screens = {ScreenOutline{QStringLiteral("laptop"), QSize(1280, 800),
+                                   QPoint(100, 100)}};
+  const QImage drawn = paintOn(session, kLeftMonitor);
+  if (columnLitBetween(drawn, 100, 100, 899) < 700) {
+    error = QStringLiteral("The screen outline's left edge is missing");
+    return false;
+  }
+  if (columnLitBetween(drawn, 1379, 100, 899) < 700) {
+    error = QStringLiteral("The screen outline is not 1280 wide");
+    return false;
+  }
+
+  // And on a monitor whose origin is not 0,0, which is the only way to catch
+  // a missing layout-to-local conversion.
+  Session onRight;
+  onRight.screens = {ScreenOutline{QStringLiteral("laptop"), QSize(400, 300),
+                                   QPoint(2700, 200)}};
+  const QImage right = paintOn(onRight, kRightMonitor);
+  if (columnLitBetween(right, 140, 200, 499) < 250) {
+    error = QStringLiteral("A screen outline at layout x=2700 was not drawn at "
+                           "local x=140 on the right monitor");
+    return false;
+  }
+
+  CommandContext context;
+  context.cursor = QPoint(1000, 800);
+  const CommandOutcome added = applySessionCommand(
+      Session{},
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("screen")},
+                  {QStringLiteral("name"), QStringLiteral("iphone")}},
+      context);
+  if (!added.reply.value(QStringLiteral("ok")).toBool() ||
+      added.session.screens.size() != 1) {
+    error = QStringLiteral("Adding a screen outline failed");
+    return false;
+  }
+  const QRect placed(added.session.screens.at(0).at,
+                     added.session.screens.at(0).size);
+  const QPoint offset = placed.center() - context.cursor;
+  if (std::abs(offset.x()) > 1 || std::abs(offset.y()) > 1) {
+    error = QStringLiteral("A screen outline sits %1,%2 from the pointer")
+                .arg(offset.x())
+                .arg(offset.y());
+    return false;
+  }
+
+  // Listing reports every template rather than adding anything.
+  const CommandOutcome listed = applySessionCommand(
+      Session{},
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("screen")},
+                  {QStringLiteral("name"), QStringLiteral("list")}},
+      context);
+  if (listed.sessionChanged ||
+      listed.reply.value(QStringLiteral("templates")).toArray().size() !=
+          templates.size()) {
+    error = QStringLiteral("Listing templates did not report them all");
+    return false;
+  }
+
+  const CommandOutcome unknown = applySessionCommand(
+      Session{},
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("screen")},
+                  {QStringLiteral("name"), QStringLiteral("nokia-3310")}},
+      context);
+  if (unknown.reply.value(QStringLiteral("ok")).toBool()) {
+    error = QStringLiteral("An unknown screen name was accepted");
     return false;
   }
   return true;

@@ -19,6 +19,7 @@
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLockFile>
@@ -264,6 +265,33 @@ QJsonObject commandFor(const QStringList &words) {
             {QStringLiteral("orientation"),
              orientation.isEmpty() ? QStringLiteral("vertical") : orientation}};
   }
+  if (name == QStringLiteral("screen")) {
+    return {{QStringLiteral("command"), QStringLiteral("screen")},
+            {QStringLiteral("name"),
+             words.value(1).isEmpty() ? QStringLiteral("list") : words.value(1)}};
+  }
+  if (name == QStringLiteral("overlay")) {
+    QJsonObject command{{QStringLiteral("command"), QStringLiteral("overlay")}};
+    const QString second = words.value(1);
+    if (second.isEmpty())
+      return {};
+    if (second == QStringLiteral("hide")) {
+      command[QStringLiteral("action")] = QStringLiteral("hide");
+    } else if (second == QStringLiteral("opacity") ||
+               second == QStringLiteral("scale")) {
+      command[QStringLiteral("action")] = second;
+      command[QStringLiteral("value")] = words.value(2).toDouble();
+    } else if (second == QStringLiteral("nudge")) {
+      command[QStringLiteral("action")] = QStringLiteral("nudge");
+      command[QStringLiteral("dx")] = words.value(2).toInt();
+      command[QStringLiteral("dy")] = words.value(3).toInt();
+    } else {
+      // Anything else is taken as the image to show.
+      command[QStringLiteral("action")] = QStringLiteral("show");
+      command[QStringLiteral("path")] = QFileInfo(second).absoluteFilePath();
+    }
+    return command;
+  }
   if (name == QStringLiteral("ruler")) {
     const QString orientation = words.value(1);
     return {{QStringLiteral("command"), QStringLiteral("ruler")},
@@ -342,6 +370,8 @@ int main(int argc, char **argv) {
       QStringLiteral("command"),
       QStringLiteral("tools | guide [vertical|horizontal] | "
                      "frame [thirds|golden] | ruler [horizontal|vertical] | "
+                     "overlay <image|hide|opacity V|scale V|nudge DX DY> | "
+                     "screen [name|list] | "
                      "edit | clear | status | stop. "
                      "With none, freezes the screen to measure."),
       QStringLiteral("[command]"));

@@ -15,5 +15,11 @@
 /** Checks ruler ticks step and grow correctly, and rulers draw where asked. */
 [[nodiscard]] bool runRulerSmoke(QString &error);
 
+/** Checks the mockup overlay's placement, scaling and opacity commands. */
+[[nodiscard]] bool runOverlayImageSmoke(QString &error);
+
+/** Checks device templates resolve, draw, and centre on the pointer. */
+[[nodiscard]] bool runScreenTemplateSmoke(QString &error);
+
 /** Checks every control command's effect and reply. */
 [[nodiscard]] bool runSessionCommandSmoke(QString &error);

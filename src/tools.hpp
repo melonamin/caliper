@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QPoint>
 #include <QRect>
+#include <QSize>
 #include <QVector>
 
 #include <cstdint>
@@ -74,6 +75,26 @@ struct FrameHit {
 
 /** Whether a ruler labels the tick at this offset. */
 [[nodiscard]] bool rulerTickLabelled(int offset);
+
+/** Where a mockup image lands, at its position and scale. */
+[[nodiscard]] QRect mockupRect(const MockupOverlay &mockup,
+                               const QSize &imageSize);
+
+/** A named device or viewport size that can be drawn as an outline. */
+struct ScreenTemplate {
+  QString name;
+  QSize size;
+};
+
+/**
+ * The device and viewport sizes offered by name. Logical points as the device
+ * reports them, which is what a responsive layout is written against — not
+ * physical pixels.
+ */
+[[nodiscard]] QVector<ScreenTemplate> screenTemplates();
+
+/** Looks a template up by name, case-insensitively. Empty name if unknown. */
+[[nodiscard]] ScreenTemplate screenTemplateFor(const QString &name);
 
 /** What the caller knows when a command arrives. */
 struct CommandContext {

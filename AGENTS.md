@@ -100,6 +100,13 @@ hyprctl layers | grep caliper
   geometry, so an assertion can name the exact pixel it expected.
 - After adding a check, verify it can *fail*: break the behaviour it covers,
   confirm the right exit code, then restore.
+- **Any check on persistent-tool drawing must use a monitor whose origin is
+  not 0,0.** Items are stored in layout coordinates and converted per surface;
+  on a monitor starting at 0,0 the conversion is a no-op, so a check that only
+  uses one passes whether or not the code does it. `tests/tools-smoke.cpp`
+  keeps a three-monitor layout — side by side and stacked — so both axes are
+  covered. This mistake has been made three times; use `kRightMonitor` or
+  `kBelowMonitor`.
 - **`QTest::mouseMove` does nothing when the target equals the last simulated
   position**, and that position is global state shared across checks. A check
   whose first move repeats the previous check's last one silently never moves

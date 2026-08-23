@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# End-to-end check against the live compositor. Runs the real binary, captures
+# real pixels through grim, and asserts on what actually came back. Needs a
+# Hyprland session, so CI skips it and `make e2e` runs it locally.
+set -euo pipefail
+
+binary="${1:-build/caliper}"
+
+fail() {
+  printf 'caliper-e2e: %s\n' "$1" >&2
+  exit 1
+}
+
+command -v hyprctl >/dev/null || fail "hyprctl is unavailable"
+command -v grim >/dev/null || fail "grim is unavailable"
+command -v python3 >/dev/null || fail "python3 is unavailable"
+[ -x "$binary" ] || fail "no caliper binary at $binary"
+[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || fail "no Hyprland session in the environment"
+hyprctl version >/dev/null 2>&1 || fail "HYPRLAND_INSTANCE_SIGNATURE points at a dead socket"
+
+version="$("$binary" --version)"
+printf 'caliper-e2e: %s\n' "$version"
+case "$version" in
+  caliper\ *) ;;
+  *) fail "unexpected --version output: $version" ;;
+esac
+
+report="$("$binary" --probe)" || fail "--probe exited non-zero"
+printf 'caliper-e2e: probe %s\n' "$report"
+
+printf '%s' "$report" | python3 -c '
+import json, sys
+
+report = json.load(sys.stdin)
+required = ("monitor", "logicalWidth", "logicalHeight", "scale",
+            "capturedWidth", "capturedHeight")
+for key in required:
+    if key not in report:
+        sys.exit(f"probe report is missing {key}")
+
+if not report["monitor"]:
+    sys.exit("probe reported an empty monitor name")
+for key in ("logicalWidth", "logicalHeight", "capturedWidth", "capturedHeight"):
+    if report[key] <= 0:
+        sys.exit(f"probe reported {key}={report[key]}")
+
+# The frame must arrive at device resolution: a frame captured at logical size
+# on a scaled display would silently halve every measurement.
+scale = report["scale"]
+for logical, captured in (("logicalWidth", "capturedWidth"),
+                          ("logicalHeight", "capturedHeight")):
+    expected = report[logical] * scale
+    if abs(report[captured] - expected) > 2:
+        sys.exit(f"{captured}={report[captured]} but {logical}*scale={expected}")
+
+width = report["capturedWidth"]
+height = report["capturedHeight"]
+monitor = report["monitor"]
+print(f"caliper-e2e: captured {width}x{height} from {monitor} at {scale}x")
+' || fail "probe report did not check out"
+
+printf 'caliper-e2e: ok\n'

@@ -1,0 +1,50 @@
+/**
+ * @fileoverview Runs Caliper's headless suite, one check per exit code.
+ *
+ * Each check returns a distinct non-zero code so a CI failure names itself
+ * without needing the log.
+ */
+#include "capture-smoke.hpp"
+#include "overlay-smoke.hpp"
+
+#include <QApplication>
+
+#include <cstdio>
+
+namespace {
+
+struct Check {
+  const char *name;
+  bool (*run)(QString &error);
+  int failureCode;
+};
+
+} // namespace
+
+int main(int argc, char **argv) {
+  const QApplication application(argc, argv);
+
+  const Check checks[] = {
+      {"coordinate space", runCoordinateSpaceSmoke, 70},
+      {"runtime directory", runRuntimeDirectorySmoke, 71},
+      {"overlay render", runOverlayRenderSmoke, 72},
+      {"overlay cursor", runOverlayCursorSmoke, 73},
+      // Escape runs an event loop, so it goes last.
+      {"overlay escape", runOverlayEscapeSmoke, 74},
+  };
+
+  for (const Check &check : checks) {
+    QString error;
+    if (!check.run(error)) {
+      // Plain stdio, not qWarning: Qt's logging can be filtered out by the
+      // environment, and a test suite that reports nothing is worse than one
+      // that fails loudly.
+      std::fprintf(stderr, "caliper-smoke: %s failed: %s\n", check.name,
+                   qPrintable(error));
+      return check.failureCode;
+    }
+    std::fprintf(stdout, "caliper-smoke: %s ok\n", check.name);
+    std::fflush(stdout);
+  }
+  return 0;
+}

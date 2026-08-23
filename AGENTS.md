@@ -1,0 +1,102 @@
+# Caliper — Agent Guide
+
+Caliper is a native Wayland measuring overlay for [Omarchy](https://omarchy.org)
+on Hyprland — a PixelSnap-style tool for Linux. It freezes the focused monitor,
+paints that frame back over the screen, and measures whatever is under the
+cursor: element bounds, gaps between elements, colours, guides.
+
+## Project principles
+
+- **Freeze, then measure.** Every measurement is taken against one captured
+  frame. Nothing is sampled live, so a number never changes underneath the
+  cursor and no measurement can race an animation.
+- **Device pixels are the truth.** Measurements are counted in the captured
+  frame's pixels. Logical coordinates exist only for painting and input.
+  Mixing the two is the single easiest way to be silently wrong by the
+  display's scale factor.
+- **Speed first.** Capture, measure, copy. No startup bloat, no settings UI,
+  no wizards.
+- **Wayland only.** Requires Wayland + Hyprland (monitor discovery via
+  `hyprctl`). No X11, no other compositors.
+- **Single binary.** Everything runs from the one `caliper` executable.
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `src/main.cpp` | CLI, single-instance lock, signal handling, layer-shell setup |
+| `src/capture.cpp/.hpp` | Monitor discovery, frozen-frame grab, coordinate spaces |
+| `src/overlay.cpp/.hpp` | The measuring surface: input, modes, painting |
+| `src/theme.cpp/.hpp` | Palette, fonts, and the label chip painter |
+| `tests/synthetic.cpp/.hpp` | Synthetic captures with known geometry, for compositor-free tests |
+| `tests/capture-smoke.cpp` | Unit checks: coordinate spaces, runtime directory |
+| `tests/overlay-smoke.cpp` | Offscreen integration: render, cursor, Escape |
+| `tests/smoke-main.cpp` | Suite runner; one distinct exit code per check |
+| `tests/e2e.sh` | End-to-end against the live compositor |
+| `install-omarchy` | Omarchy installer (deps via `omarchy-pkg-add`, installs to `~/.local`) |
+| `CMakeLists.txt` | Build definition; **the version lives here** (`project(caliper VERSION ...)`) |
+
+Monitor probing, the streaming `grim` grab, the POSIX signal notifier, and the
+layer-shell setup are adapted from [omasnap](https://github.com/tobi/omasnap),
+MIT licensed. Keep them recognisable so fixes can flow between the two.
+
+## Build and verify
+
+```bash
+make check   # build + offscreen smoke + clang-tidy + clazy
+make e2e     # real binary, real grim capture; needs a live Hyprland session
+```
+
+Always run `make check` after behavioral changes, and `make e2e` after touching
+anything in the capture path. CI (`.github/workflows/build-linux.yml`) runs the
+build and smoke; it has no compositor, so it cannot run `make e2e`.
+
+Dependencies (Arch): `base-devel cmake ninja pkgconf qt6-base layer-shell-qt
+grim wl-clipboard`.
+
+`layer-shell-qt` matters at runtime, not just at link time: it ships the Qt
+plugin at `/usr/lib/qt6/plugins/wayland-shell-integration/liblayer-shell.so`.
+Without it Qt cannot load the `layer-shell` shell integration, gives up on the
+whole Wayland platform plugin, and falls back to `xcb` — an ordinary XWayland
+window with no keyboard grab and no overlay. That failure is silent, so
+`main.cpp` refuses to continue unless the platform name starts with `wayland`.
+
+### Debugging the overlay
+
+`caliper` holds the keyboard exclusively, so run it under `timeout` while
+iterating:
+
+```bash
+timeout -k 1 8 ./build/caliper
+QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES='qt.qpa.*=true' timeout -k 1 4 ./build/caliper
+```
+
+To confirm the surface actually mapped, look for the namespace rather than
+trusting the process staying alive:
+
+```bash
+hyprctl layers | grep caliper
+```
+
+### Testing notes
+
+- **Qt's logging does not reach stderr here.** `qInfo`/`qWarning` produce no
+  output at all unless `QT_FORCE_STDERR_LOGGING=1` is set. The smoke suite uses
+  plain `std::fprintf` so a failure is never silent; do not switch it back to
+  `qDebug` and friends.
+- Every check returns a distinct non-zero exit code, so a CI failure names
+  itself without needing the log.
+- New detection work belongs in `tests/synthetic.cpp` fixtures with known
+  geometry, so an assertion can name the exact pixel it expected.
+- After adding a check, verify it can *fail*: break the behaviour it covers,
+  confirm the right exit code, then restore.
+
+## Release process
+
+1. Bump `project(caliper VERSION ...)` in `CMakeLists.txt`.
+2. `make check` and `make e2e`.
+3. Commit, tag `v<version>`, push main and the tag. The GitHub workflow
+   attaches the build artifact to the release.
+
+See `README.md` for user-facing features and keybindings — keep it in sync when
+behavior changes.

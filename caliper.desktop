@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Caliper
+Comment=Measure anything on screen, to the pixel
+Exec=caliper
+Icon=accessories-calculator
+Terminal=false
+NoDisplay=true
+Categories=Graphics;
+StartupNotify=false

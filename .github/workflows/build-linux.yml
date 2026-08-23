@@ -1,0 +1,64 @@
+name: Build Linux
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  archlinux:
+    name: Arch Linux x86_64
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+
+    steps:
+      - name: Install build and runtime dependencies
+        run: >-
+          pacman -Syu --noconfirm --needed
+          base-devel cmake ninja pkgconf qt6-base layer-shell-qt
+
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Check installer scripts
+        run: bash -n install-omarchy && bash -n tests/e2e.sh
+
+      - name: Configure release build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile
+        run: cmake --build build --parallel
+
+      # The end-to-end suite needs a live Hyprland session and is local-only.
+      - name: Run interaction smoke
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./build/caliper-smoke
+
+      - name: Stage installation
+        run: cmake --install build --prefix "$PWD/stage/usr"
+
+      - name: Package Linux artifact
+        run: |
+          version="$(QT_QPA_PLATFORM=offscreen ./build/caliper --version | cut -d' ' -f2)"
+          archive="caliper-${version}-archlinux-x86_64.tar.gz"
+          echo "CALIPER_ARCHIVE=${archive}" >> "$GITHUB_ENV"
+          echo "CALIPER_ARTIFACT=${archive%.tar.gz}" >> "$GITHUB_ENV"
+          tar -C stage -czf "$archive" .
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.CALIPER_ARTIFACT }}
+          path: ${{ env.CALIPER_ARCHIVE }}
+          if-no-files-found: error
+
+      - name: Attach artifact to tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.CALIPER_ARCHIVE }}

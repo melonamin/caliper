@@ -61,6 +61,17 @@ struct CaptureData {
 [[nodiscard]] bool captureFocusedMonitor(CaptureData &capture, QString &error);
 
 /**
+ * Makes sure HYPRLAND_INSTANCE_SIGNATURE names a compositor that answers,
+ * adopting the newest live one when it does not.
+ *
+ * A terminal that outlives a Hyprland restart keeps the signature it was
+ * started with, and the dead instance leaves its socket file behind, so the
+ * only way to tell is to connect. Without this, running Caliper from an old
+ * terminal fails while the same binary works from a keybind.
+ */
+[[nodiscard]] bool ensureHyprlandInstance(QString &error);
+
+/**
  * Reads the pointer's position in layout coordinates from Hyprland.
  *
  * The overlay cannot wait for a motion event to learn where the cursor is: a

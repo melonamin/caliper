@@ -9,6 +9,9 @@
 /** Checks an annotated image reaches disk without clobbering a sibling. */
 [[nodiscard]] bool runSaveAnnotatedSmoke(QString &error);
 
+/** Checks a stale compositor signature is replaced by one that answers. */
+[[nodiscard]] bool runHyprlandInstanceSmoke(QString &error);
+
 /** Checks the pointer maps onto the right monitor, including a second one. */
 [[nodiscard]] bool runCursorSeedSmoke(QString &error);
 

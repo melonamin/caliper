@@ -35,6 +35,7 @@ int main(int argc, char **argv) {
   const Check checks[] = {
       {"coordinate space", runCoordinateSpaceSmoke, 70},
       {"runtime directory", runRuntimeDirectorySmoke, 71},
+      {"hyprland instance", runHyprlandInstanceSmoke, 98},
       {"cursor seeding", runCursorSeedSmoke, 97},
       {"theme parsing", runThemeParseSmoke, 96},
       {"save annotated", runSaveAnnotatedSmoke, 95},

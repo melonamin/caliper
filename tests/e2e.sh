@@ -15,8 +15,19 @@ command -v hyprctl >/dev/null || fail "hyprctl is unavailable"
 command -v grim >/dev/null || fail "grim is unavailable"
 command -v python3 >/dev/null || fail "python3 is unavailable"
 [ -x "$binary" ] || fail "no caliper binary at $binary"
-[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || fail "no Hyprland session in the environment"
-hyprctl version >/dev/null 2>&1 || fail "HYPRLAND_INSTANCE_SIGNATURE points at a dead socket"
+# A terminal that outlived a Hyprland restart keeps a signature whose socket
+# file is still on disk but answers nothing. Caliper recovers from that on its
+# own; hyprctl, which this script uses for its own checks, does not.
+if ! hyprctl version >/dev/null 2>&1; then
+  for instance in $(ls -1t "${XDG_RUNTIME_DIR:?}/hypr" 2>/dev/null); do
+    if HYPRLAND_INSTANCE_SIGNATURE="$instance" hyprctl version >/dev/null 2>&1; then
+      export HYPRLAND_INSTANCE_SIGNATURE="$instance"
+      printf 'caliper-e2e: adopted live Hyprland instance %s\n' "$instance"
+      break
+    fi
+  done
+fi
+hyprctl version >/dev/null 2>&1 || fail "no running Hyprland to test against"
 
 version="$("$binary" --version)"
 printf 'caliper-e2e: %s\n' "$version"

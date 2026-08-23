@@ -47,6 +47,10 @@ and `layer-shell-qt` — the first two ship with Omarchy, and `install-omarchy`
 adds the third. Caliper refuses to start rather than opening a plain window if
 the layer-shell integration is missing.
 
+It also finds the running compositor from a terminal that outlived a Hyprland
+restart, where plain `hyprctl` fails: the dead instance leaves its socket file
+behind, so Caliper connects rather than trusting the file to exist.
+
 ## Use
 
 Hover anything and Caliper outlines it and reports its size. Drag a rough box

@@ -5,7 +5,9 @@ set(CMAKE_AUTOMOC ON)
 # clang-tidy and clazy in `make check` both read this database.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Core Gui Test Widgets)
+# Network is only for QLocalSocket, used to tell a live Hyprland socket from
+# a dead one's leftover file. It ships in qt6-base, so it adds no package.
+find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Core Gui Network Test Widgets)
 find_package(LayerShellQt REQUIRED)
 
 set(CALIPER_CORE_SOURCES
@@ -35,6 +37,7 @@ target_link_libraries(caliper PRIVATE
   Qt6::Concurrent
   Qt6::Core
   Qt6::Gui
+  Qt6::Network
   Qt6::Widgets
   LayerShellQt::Interface
 )
@@ -66,6 +69,7 @@ target_link_libraries(caliper-smoke PRIVATE
   Qt6::Concurrent
   Qt6::Core
   Qt6::Gui
+  Qt6::Network
   Qt6::Test
   Qt6::Widgets
 )

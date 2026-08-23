@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QLocalSocket>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -94,6 +95,15 @@ ProcessResult runStreamingProcess(const QString &program,
   drain();
   return {std::move(output), process.readAllStandardError(),
           finished ? process.exitCode() : -1, finished};
+}
+
+/** Whether something is listening on a Hyprland control socket. */
+bool socketAnswers(const QString &path) {
+  QLocalSocket socket;
+  socket.connectToServer(path);
+  const bool connected = socket.waitForConnected(200);
+  socket.abort();
+  return connected;
 }
 
 bool parseMonitor(const QByteArray &json, MonitorInfo &monitor,
@@ -206,7 +216,43 @@ QString secureRuntimeDirectory() {
   return ensurePrivateDirectory(runtime) ? QDir::cleanPath(runtime) : QString();
 }
 
+bool ensureHyprlandInstance(QString &error) {
+  const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+  if (runtime.isEmpty()) {
+    error = QStringLiteral("XDG_RUNTIME_DIR is not set; is this a session?");
+    return false;
+  }
+  const QDir instances(QDir(runtime).filePath(QStringLiteral("hypr")));
+  const auto socketFor = [&instances](const QString &signature) {
+    return instances.filePath(signature + QStringLiteral("/.socket.sock"));
+  };
+
+  const QString current = qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE");
+  if (!current.isEmpty() && socketAnswers(socketFor(current)))
+    return true;
+
+  // Newest first: the live compositor is almost always the most recent, and
+  // trying in that order keeps the common case to one connect.
+  const QStringList candidates =
+      instances.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Time);
+  for (const QString &candidate : candidates) {
+    if (!socketAnswers(socketFor(candidate)))
+      continue;
+    qputenv("HYPRLAND_INSTANCE_SIGNATURE", candidate.toUtf8());
+    return true;
+  }
+
+  error = current.isEmpty()
+              ? QStringLiteral("No running Hyprland found")
+              : QStringLiteral("Hyprland instance %1 is gone, and no other is "
+                               "running")
+                    .arg(current);
+  return false;
+}
+
 bool probeFocusedMonitor(MonitorInfo &monitor, QString &error) {
+  if (!ensureHyprlandInstance(error))
+    return false;
   const ProcessResult monitors =
       runProcess(QStringLiteral("hyprctl"),
                  {QStringLiteral("monitors"), QStringLiteral("-j")});
@@ -227,6 +273,8 @@ QPointF localCursorFor(const QPoint &layoutPosition,
 }
 
 bool probeCursorPosition(QPoint &position, QString &error) {
+  if (!ensureHyprlandInstance(error))
+    return false;
   const ProcessResult result =
       runProcess(QStringLiteral("hyprctl"), {QStringLiteral("cursorpos")}, {}, 2000);
   if (!result.finished || result.exitCode != 0) {

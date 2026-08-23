@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QImage>
 #include <QFileInfo>
+#include <QLocalServer>
 #include <QTemporaryDir>
 
 #include <cmath>
@@ -85,6 +86,90 @@ bool runCoordinateSpaceSmoke(QString &error) {
     return false;
   }
   return true;
+}
+
+bool runHyprlandInstanceSmoke(QString &error) {
+  const QTemporaryDir runtime;
+  if (!runtime.isValid()) {
+    error = QStringLiteral("Could not create a temporary runtime directory");
+    return false;
+  }
+  const QDir instances(QDir(runtime.path()).filePath(QStringLiteral("hypr")));
+  if (!QDir().mkpath(instances.path())) {
+    error = QStringLiteral("Could not create %1").arg(instances.path());
+    return false;
+  }
+
+  // A dead instance leaves its socket file behind, which is exactly why
+  // existence is not enough to go on.
+  const QString deadDirectory = instances.filePath(QStringLiteral("dead"));
+  QDir().mkpath(deadDirectory);
+  QFile deadSocket(QDir(deadDirectory).filePath(QStringLiteral(".socket.sock")));
+  if (!deadSocket.open(QIODevice::WriteOnly)) {
+    error = QStringLiteral("Could not create the dead socket file");
+    return false;
+  }
+  deadSocket.close();
+
+  // A live one has something listening.
+  const QString liveDirectory = instances.filePath(QStringLiteral("live"));
+  QDir().mkpath(liveDirectory);
+  const QString livePath =
+      QDir(liveDirectory).filePath(QStringLiteral(".socket.sock"));
+  QLocalServer server;
+  if (!server.listen(livePath)) {
+    error = QStringLiteral("Could not listen on %1: %2")
+                .arg(livePath, server.errorString());
+    return false;
+  }
+
+  const QByteArray savedRuntime = qgetenv("XDG_RUNTIME_DIR");
+  const QByteArray savedSignature = qgetenv("HYPRLAND_INSTANCE_SIGNATURE");
+  const auto restore = [&savedRuntime, &savedSignature] {
+    qputenv("XDG_RUNTIME_DIR", savedRuntime);
+    if (savedSignature.isEmpty())
+      qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+    else
+      qputenv("HYPRLAND_INSTANCE_SIGNATURE", savedSignature);
+  };
+
+  qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+  qputenv("HYPRLAND_INSTANCE_SIGNATURE", QByteArrayLiteral("dead"));
+
+  bool ok = true;
+  QString reason;
+  if (!ensureHyprlandInstance(reason)) {
+    error = QStringLiteral("A live instance was there but not adopted: %1")
+                .arg(reason);
+    ok = false;
+  } else if (qgetenv("HYPRLAND_INSTANCE_SIGNATURE") != QByteArrayLiteral("live")) {
+    error = QStringLiteral("Signature is \"%1\", expected \"live\"")
+                .arg(QString::fromUtf8(qgetenv("HYPRLAND_INSTANCE_SIGNATURE")));
+    ok = false;
+  }
+
+  // An already-good signature must be left exactly as it is.
+  if (ok) {
+    qputenv("HYPRLAND_INSTANCE_SIGNATURE", QByteArrayLiteral("live"));
+    if (!ensureHyprlandInstance(reason) ||
+        qgetenv("HYPRLAND_INSTANCE_SIGNATURE") != QByteArrayLiteral("live")) {
+      error = QStringLiteral("A working signature was not left alone");
+      ok = false;
+    }
+  }
+
+  // With nothing listening at all it must fail rather than pick a corpse.
+  if (ok) {
+    server.close();
+    qputenv("HYPRLAND_INSTANCE_SIGNATURE", QByteArrayLiteral("dead"));
+    if (ensureHyprlandInstance(reason)) {
+      error = QStringLiteral("A dead instance was adopted as live");
+      ok = false;
+    }
+  }
+
+  restore();
+  return ok;
 }
 
 bool runCursorSeedSmoke(QString &error) {

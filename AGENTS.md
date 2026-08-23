@@ -102,6 +102,12 @@ hyprctl layers | grep caliper
   the cursor, and the widget behaves as though the mouse never arrived. Use
   `moveCursorTo` in `tests/overlay-smoke.cpp`, which primes from a neighbouring
   point.
+- **A stale `HYPRLAND_INSTANCE_SIGNATURE` is the usual reason nothing works.**
+  A terminal that outlives a Hyprland restart keeps the signature it started
+  with, and the dead instance leaves its socket *file* on disk, so existence
+  checks pass while every `hyprctl` call fails. `ensureHyprlandInstance()`
+  connects to tell the difference and adopts the newest live instance;
+  `tests/e2e.sh` does the same for its own `hyprctl` calls.
 - **The overlay must not wait for a motion event to know where the cursor is.**
   A pointer already sitting still when the surface maps produces none, so the
   cursor is seeded from `hyprctl cursorpos` once the capture lands. Without it

@@ -17,6 +17,83 @@ constexpr int kGridMinimumCell = 4;
 const QColor kOffFrame = QColor(0x1a, 0x1b, 0x20);
 } // namespace
 
+QString colorVisionName(ColorVision vision) {
+  switch (vision) {
+  case ColorVision::Protanopia:
+    return QStringLiteral("protanopia");
+  case ColorVision::Deuteranopia:
+    return QStringLiteral("deuteranopia");
+  case ColorVision::Tritanopia:
+    return QStringLiteral("tritanopia");
+  case ColorVision::Normal:
+    break;
+  }
+  return QStringLiteral("normal");
+}
+
+ColorVision nextColorVision(ColorVision vision) {
+  switch (vision) {
+  case ColorVision::Normal:
+    return ColorVision::Protanopia;
+  case ColorVision::Protanopia:
+    return ColorVision::Deuteranopia;
+  case ColorVision::Deuteranopia:
+    return ColorVision::Tritanopia;
+  case ColorVision::Tritanopia:
+    break;
+  }
+  return ColorVision::Normal;
+}
+
+QColor simulateColorVision(const QColor &color, ColorVision vision) {
+  if (!color.isValid() || vision == ColorVision::Normal)
+    return color;
+
+  // Brettel/Viénot-style simulation in linear RGB. sRGB is gamma-encoded, so
+  // mixing channels without linearising first exaggerates dark colours and
+  // would make the simulation look worse than the deficiency is.
+  const auto toLinear = [](int value) {
+    const qreal channel = value / 255.0;
+    return channel <= 0.04045 ? channel / 12.92
+                              : std::pow((channel + 0.055) / 1.055, 2.4);
+  };
+  const auto toSrgb = [](qreal channel) {
+    const qreal clamped = std::clamp(channel, 0.0, 1.0);
+    const qreal encoded = clamped <= 0.0031308
+                              ? clamped * 12.92
+                              : 1.055 * std::pow(clamped, 1.0 / 2.4) - 0.055;
+    return static_cast<int>(std::lround(std::clamp(encoded, 0.0, 1.0) * 255.0));
+  };
+
+  const qreal red = toLinear(color.red());
+  const qreal green = toLinear(color.green());
+  const qreal blue = toLinear(color.blue());
+
+  qreal outRed = red;
+  qreal outGreen = green;
+  qreal outBlue = blue;
+  switch (vision) {
+  case ColorVision::Protanopia:
+    outRed = 0.170556992 * red + 0.829443014 * green;
+    outGreen = 0.170556991 * red + 0.829443008 * green;
+    outBlue = -0.004517144 * red + 0.004517144 * green + blue;
+    break;
+  case ColorVision::Deuteranopia:
+    outRed = 0.33066007 * red + 0.66933993 * green;
+    outGreen = 0.33066007 * red + 0.66933993 * green;
+    outBlue = -0.02785538 * red + 0.02785538 * green + blue;
+    break;
+  case ColorVision::Tritanopia:
+    outRed = 1.255528 * red - 0.076749 * green - 0.178779 * blue;
+    outGreen = -0.078411 * red + 0.930809 * green + 0.147602 * blue;
+    outBlue = 0.004733 * red + 0.691367 * green + 0.303900 * blue;
+    break;
+  case ColorVision::Normal:
+    break;
+  }
+  return {toSrgb(outRed), toSrgb(outGreen), toSrgb(outBlue)};
+}
+
 QColor sampleColor(const QImage &frame, QPoint devicePoint) {
   if (frame.isNull() || devicePoint.x() < 0 || devicePoint.y() < 0 ||
       devicePoint.x() >= frame.width() || devicePoint.y() >= frame.height())
@@ -83,13 +160,22 @@ QRectF loupePlacement(const QPointF &cursor, const QRectF &bounds,
 }
 
 void paintLoupe(QPainter &painter, const QImage &frame, QPoint devicePoint,
-                const QRectF &target, int zoom) {
+                const QRectF &target, int zoom, ColorVision vision) {
   if (target.isEmpty() || zoom <= 0)
     return;
   const int cells = std::max(3, static_cast<int>(std::floor(target.width() / zoom)));
-  const QImage region = sampleRegion(frame, devicePoint, cells);
+  QImage region = sampleRegion(frame, devicePoint, cells);
   if (region.isNull())
     return;
+  if (vision != ColorVision::Normal) {
+    // The magnified square is small, so this stays cheap even per frame.
+    for (int y = 0; y < region.height(); ++y) {
+      for (int x = 0; x < region.width(); ++x) {
+        region.setPixelColor(
+            x, y, simulateColorVision(region.pixelColor(x, y), vision));
+      }
+    }
+  }
 
   painter.save();
   painter.setClipRect(target);

@@ -4,6 +4,9 @@
 #include "loupe.hpp"
 #include "synthetic.hpp"
 
+#include <QVector>
+#include <cmath>
+
 namespace {
 const QColor kPage = QColor(0xff, 0xff, 0xff);
 const QColor kCard = QColor(0x20, 0x70, 0xd0);
@@ -104,6 +107,129 @@ bool runLoupeRegionSmoke(QString &error) {
 
   if (!sampleRegion(frame, QPoint(0, 0), 0).isNull()) {
     error = QStringLiteral("A zero-cell region produced an image");
+    return false;
+  }
+  return true;
+}
+
+bool runColorVisionSmoke(QString &error) {
+  const QColor red(0xd0, 0x20, 0x20);
+  const QColor green(0x20, 0xd0, 0x20);
+  const QColor blue(0x20, 0x20, 0xd0);
+
+  // Normal vision changes nothing at all.
+  for (const QColor &colour : {red, green, blue}) {
+    if (simulateColorVision(colour, ColorVision::Normal) != colour) {
+      error = QStringLiteral("Normal vision altered %1").arg(colour.name());
+      return false;
+    }
+  }
+
+  const auto separation = [](const QColor &a, const QColor &b) {
+    return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) +
+           std::abs(a.blue() - b.blue());
+  };
+
+  // Red-blind and green-blind vision collapses the red-green axis: both
+  // colours land with their red and green channels equal, on the yellow-blue
+  // axis that is left. They still differ in lightness, which is exactly how
+  // such a viewer tells them apart, so a plain distance test would be
+  // measuring the wrong thing.
+  for (const ColorVision vision :
+       {ColorVision::Protanopia, ColorVision::Deuteranopia}) {
+    for (const QColor &colour : {red, green}) {
+      const QColor seen = simulateColorVision(colour, vision);
+      if (std::abs(seen.red() - seen.green()) > 8) {
+        error = QStringLiteral("%1 left %2 with red %3 and green %4; the "
+                               "red-green axis should be gone")
+                    .arg(colorVisionName(vision), colour.name())
+                    .arg(seen.red())
+                    .arg(seen.green());
+        return false;
+      }
+    }
+  }
+
+  // The hue difference between them must go, even though lightness remains.
+  const int normalHueGap =
+      std::abs(red.hue() - green.hue());
+  for (const ColorVision vision :
+       {ColorVision::Protanopia, ColorVision::Deuteranopia}) {
+    const QColor seenRed = simulateColorVision(red, vision);
+    const QColor seenGreen = simulateColorVision(green, vision);
+    const int hueGap = std::abs(seenRed.hue() - seenGreen.hue());
+    if (hueGap > normalHueGap / 4) {
+      error = QStringLiteral("%1 left red and green %2 degrees apart in hue, "
+                             "against %3 normally")
+                  .arg(colorVisionName(vision))
+                  .arg(hueGap)
+                  .arg(normalHueGap);
+      return false;
+    }
+  }
+
+  // Blue stays distinct from red for those two, or the simulation would be
+  // flattening everything rather than the one axis.
+  const int blueGap = separation(simulateColorVision(red, ColorVision::Deuteranopia),
+                                 simulateColorVision(blue, ColorVision::Deuteranopia));
+  if (blueGap < 100) {
+    error = QStringLiteral("Deuteranopia also collapsed red against blue: %1")
+                .arg(blueGap);
+    return false;
+  }
+
+  // Tritanopia confuses blue with green rather than red with green, so it
+  // must bring that pair closer while leaving red and green apart.
+  const int tritanBlueGreen =
+      separation(simulateColorVision(blue, ColorVision::Tritanopia),
+                 simulateColorVision(green, ColorVision::Tritanopia));
+  if (tritanBlueGreen >= separation(blue, green)) {
+    error = QStringLiteral("Tritanopia did not bring blue and green together: "
+                           "%1 against %2 normally")
+                .arg(tritanBlueGreen)
+                .arg(separation(blue, green));
+    return false;
+  }
+  const QColor tritanRed = simulateColorVision(red, ColorVision::Tritanopia);
+  const QColor tritanGreen = simulateColorVision(green, ColorVision::Tritanopia);
+  if (separation(tritanRed, tritanGreen) < 150) {
+    error = QStringLiteral("Tritanopia also collapsed red against green: %1")
+                .arg(separation(tritanRed, tritanGreen));
+    return false;
+  }
+
+  // Grey has no hue to lose, so every simulation must leave it about where it
+  // was; a shifted grey would mean the matrices are not energy preserving.
+  const QColor grey(0x80, 0x80, 0x80);
+  for (const ColorVision vision :
+       {ColorVision::Protanopia, ColorVision::Deuteranopia,
+        ColorVision::Tritanopia}) {
+    const QColor shifted = simulateColorVision(grey, vision);
+    if (separation(shifted, grey) > 24) {
+      error = QStringLiteral("%1 moved neutral grey to %2")
+                  .arg(colorVisionName(vision), shifted.name());
+      return false;
+    }
+  }
+
+  // Cycling visits every mode and comes back round.
+  ColorVision vision = ColorVision::Normal;
+  QVector<ColorVision> seen;
+  for (int i = 0; i < 4; ++i) {
+    vision = nextColorVision(vision);
+    seen.append(vision);
+  }
+  if (seen.size() != 4 || seen.last() != ColorVision::Normal ||
+      !seen.contains(ColorVision::Protanopia) ||
+      !seen.contains(ColorVision::Deuteranopia) ||
+      !seen.contains(ColorVision::Tritanopia)) {
+    error = QStringLiteral("Cycling did not visit every mode and return");
+    return false;
+  }
+
+  if (!simulateColorVision(QColor(), ColorVision::Protanopia).isValid() ==
+      false) {
+    error = QStringLiteral("An invalid colour was given a value");
     return false;
   }
   return true;

@@ -51,6 +51,7 @@ int main(int argc, char **argv) {
       {"edge guards", runEdgeGuardSmoke, 79},
       {"colour sampling", runColorSampleSmoke, 88},
       {"loupe region", runLoupeRegionSmoke, 89},
+      {"colour vision", runColorVisionSmoke, 111},
       {"loupe placement", runLoupePlacementSmoke, 90},
       {"measure formatting", runMeasureFormatSmoke, 80},
       {"control round trip", runControlRoundTripSmoke, 102},

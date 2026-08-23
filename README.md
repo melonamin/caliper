@@ -9,7 +9,12 @@ A [PixelSnap](https://pixelsnap.com/)-style tool, native to Wayland.
 
 ## Status
 
-Feature complete at v0.1.0. Everything below works and is covered by tests.
+Feature complete at v0.2.0, covering both [PixelSnap](https://pixelsnap.com/)
+and [xScope](https://xscopeapp.com/). Everything below works and is covered by
+tests.
+
+The one xScope tool deliberately left out is Mirror, which shows iOS and Apple
+Watch devices; there is no Linux equivalent worth faking.
 
 ## Install
 
@@ -76,8 +81,8 @@ frame at full capture resolution.
 | `G` | Show the clear space on each side of the measured element |
 | `space` | Keep the current measurement on screen alongside the others |
 | `V` / `H` | Drop a vertical / horizontal guide, snapped to the nearest edge |
-| `X` | Crosshair through the cursor, for checking alignment |
-| `Z` | Magnifier, showing the colour under the cursor |
+| `X` | Crosshair through the cursor, with its coordinates |
+| `Z` / `shift-Z` | Magnifier; cycle colour-vision simulation |
 | `C` / `shift-C` | Copy the colour as hex / as `rgb(r, g, b)` |
 | `enter` | Copy every measurement on screen as text |
 | `shift-enter` | Save the annotated frame to `~/Pictures/Screenshots` |
@@ -85,6 +90,13 @@ frame at full capture resolution.
 | `S` | Switch between device pixels and logical points |
 | `Esc` | Clear every mark; press again to leave |
 | `q` | Leave |
+
+### Colour vision
+
+With the magnifier open, `shift-Z` cycles simulation of protanopia,
+deuteranopia and tritanopia, so a palette can be checked for pairs that stop
+being distinguishable. The mixing happens in linear light — doing it on
+gamma-encoded sRGB shifts even neutral grey and overstates the effect.
 
 ### Tolerance
 

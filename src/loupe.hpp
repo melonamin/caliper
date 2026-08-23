@@ -7,12 +7,38 @@
 #include <QRectF>
 #include <QString>
 
+#include <cstdint>
+
 class QPainter;
 
 /** Side of the loupe in logical pixels. */
 inline constexpr qreal kLoupeSize = 132.0;
 /** Logical pixels each frame pixel is blown up to. */
 inline constexpr int kLoupeZoom = 11;
+
+/**
+ * Colour-vision deficiencies the loupe can simulate, so a palette can be
+ * checked for pairs that stop being distinguishable.
+ */
+enum class ColorVision : std::uint8_t {
+  Normal,
+  /** Red-blind, about 1% of men. */
+  Protanopia,
+  /** Green-blind, the most common, about 1% of men. */
+  Deuteranopia,
+  /** Blue-blind, rare and not sex-linked. */
+  Tritanopia
+};
+
+/** The name shown in the readout for each. */
+[[nodiscard]] QString colorVisionName(ColorVision vision);
+
+/** The next mode when cycling through them. */
+[[nodiscard]] ColorVision nextColorVision(ColorVision vision);
+
+/** How a colour appears to someone with the given deficiency. */
+[[nodiscard]] QColor simulateColorVision(const QColor &color,
+                                         ColorVision vision);
 
 /** The frame pixel under a point, or an invalid colour when off-frame. */
 [[nodiscard]] QColor sampleColor(const QImage &frame, QPoint devicePoint);
@@ -43,4 +69,5 @@ inline constexpr int kLoupeZoom = 11;
  * one, and the centre cell picked out so the sampled pixel is unambiguous.
  */
 void paintLoupe(QPainter &painter, const QImage &frame, QPoint devicePoint,
-                const QRectF &target, int zoom);
+                const QRectF &target, int zoom,
+                ColorVision vision = ColorVision::Normal);

@@ -232,7 +232,15 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
     return;
   case Qt::Key_Z:
     event->accept();
-    showLoupe_ = !showLoupe_;
+    if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+      // Cycling only means anything while the loupe is up, so turn it on
+      // rather than change a setting the user cannot see. V is already a
+      // vertical guide, so this sits with the loupe it belongs to.
+      colorVision_ = nextColorVision(colorVision_);
+      showLoupe_ = true;
+    } else {
+      showLoupe_ = !showLoupe_;
+    }
     update();
     return;
   case Qt::Key_C:
@@ -569,11 +577,16 @@ void CaliperOverlay::paintLoupePanel(QPainter &painter) {
   const QRectF bounds(rect());
   const QRectF target = loupePlacement(cursor_, bounds, kLoupeSize);
   paintLoupe(painter, capture_.source, devicePointFor(cursor_), target,
-             kLoupeZoom);
+             kLoupeZoom, colorVision_);
 
   const QColor color = currentColor();
   if (!color.isValid())
     return;
+  if (colorVision_ != ColorVision::Normal) {
+    theme::paintLabel(painter, colorVisionName(colorVision_),
+                      QPointF(target.center().x(), target.top()),
+                      theme::Anchor::Above, bounds);
+  }
   // The swatch sits beside the hex so a near-black and a near-grey are not
   // told apart by reading six digits.
   const QRectF chip =
@@ -642,6 +655,19 @@ void CaliperOverlay::paintCrosshair(QPainter &painter, const QRectF &bounds) {
   painter.drawLine(QPointF(cursor_.x(), bounds.top()),
                    QPointF(cursor_.x(), bounds.bottom()));
   painter.restore();
+
+  // Coordinates are reported in the same unit as every other measurement, so
+  // switching units does not leave one number in a different space.
+  const QPointF device = capture_.toDevice(cursor_);
+  const QPointF reported =
+      unit_ == Unit::DevicePixels ? device : QPointF(cursor_);
+  theme::paintLabel(painter,
+                    QStringLiteral("%1, %2  %3")
+                        .arg(qRound(reported.x()))
+                        .arg(qRound(reported.y()))
+                        .arg(unitSuffix(unit_)),
+                    QPointF(cursor_.x(), cursor_.y()), theme::Anchor::Below,
+                    bounds);
 }
 
 void CaliperOverlay::paintPins(QPainter &painter, const QRectF &bounds) {
@@ -806,6 +832,9 @@ QString CaliperOverlay::hintText() const {
   parts << QStringLiteral("space pins");
   parts << QStringLiteral("V H guides");
   parts << QStringLiteral("X crosshair");
+  if (showLoupe_) {
+    parts << QStringLiteral("V vision %1").arg(colorVisionName(colorVision_));
+  }
   parts << QStringLiteral("enter copies");
   parts << QStringLiteral("G gaps %1")
                .arg(showGaps_ ? QStringLiteral("off") : QStringLiteral("on"));

@@ -62,6 +62,7 @@ public:
   [[nodiscard]] QColor currentColor() const;
   [[nodiscard]] bool loupeShown() const { return showLoupe_; }
   [[nodiscard]] bool crosshairShown() const { return showCrosshair_; }
+  [[nodiscard]] ColorVision colorVision() const { return colorVision_; }
   /** Measurements kept on screen by Space, in the order they were pinned. */
   [[nodiscard]] QVector<SnapResult> pinned() const { return pinned_; }
   /** Guide positions in device pixels. */
@@ -153,6 +154,7 @@ private:
   GapResult gaps_;
   bool showLoupe_ = false;
   bool showCrosshair_ = false;
+  ColorVision colorVision_ = ColorVision::Normal;
   QVector<SnapResult> pinned_;
   QVector<int> verticalGuides_;
   QVector<int> horizontalGuides_;

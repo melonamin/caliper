@@ -176,16 +176,38 @@ printf 'caliper-e2e: tools instance up\n'
 "$binary" guide vertical >/dev/null || fail "adding a vertical guide failed"
 "$binary" guide horizontal >/dev/null || fail "adding a horizontal guide failed"
 
+# The rest of the tools: each must land in the session and be reported back.
+"$binary" frame thirds >/dev/null || fail "adding a frame failed"
+"$binary" ruler horizontal >/dev/null || fail "adding a ruler failed"
+"$binary" screen iphone >/dev/null || fail "adding a screen outline failed"
+
+listed="$("$binary" screen list)" || fail "listing screens failed"
+printf '%s' "$listed" | python3 -c '
+import json, sys
+templates = json.load(sys.stdin)["templates"]
+if len(templates) < 8:
+    sys.exit(f"only {len(templates)} screen templates offered")
+names = [t["name"] for t in templates]
+if "iphone" not in names:
+    sys.exit(f"iphone missing from {names}")
+' || fail "screen list did not check out"
+
+"$binary" screen nokia-3310 >/dev/null 2>&1 && fail "an unknown screen was accepted"
+
 status="$("$binary" status)" || fail "status failed"
 printf 'caliper-e2e: tools status %s\n' "$status"
 printf '%s' "$status" | python3 -c '
 import json, sys
 s = json.load(sys.stdin)
-guides = s["guides"]
+guides, frames = s["guides"], s["frames"]
+rulers, screens = s["rulers"], s["screens"]
 if guides != 2:
     sys.exit(f"expected 2 guides, got {guides}")
+for label, count in (("frames", frames), ("rulers", rulers), ("screens", screens)):
+    if count != 1:
+        sys.exit(f"expected 1 {label}, got {count}")
 if s["empty"]:
-    sys.exit("session reported empty with guides in it")
+    sys.exit("session reported empty with items in it")
 ' || fail "tools status did not check out"
 
 # The session must reach disk, or nothing survives a restart.

@@ -9,5 +9,8 @@
 /** Checks the magnified region is exact, centred, and padded at the edges. */
 [[nodiscard]] bool runLoupeRegionSmoke(QString &error);
 
+/** Checks colour-vision simulation behaves like the deficiency it names. */
+[[nodiscard]] bool runColorVisionSmoke(QString &error);
+
 /** Checks the loupe stays on screen and clear of the cursor. */
 [[nodiscard]] bool runLoupePlacementSmoke(QString &error);

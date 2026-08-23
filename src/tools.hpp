@@ -65,6 +65,16 @@ struct FrameHit {
 /** The fractions along an axis where a grid draws its lines. */
 [[nodiscard]] QVector<qreal> gridFractions(FrameGrid grid);
 
+/**
+ * How tall a tick is at a given distance along a ruler, or 0 for none. Ticks
+ * step by 10 with taller ones every 50 and full-height labelled ones every
+ * 100, so a glance gives a scale without counting.
+ */
+[[nodiscard]] int rulerTickHeight(int offset, int barThickness);
+
+/** Whether a ruler labels the tick at this offset. */
+[[nodiscard]] bool rulerTickLabelled(int offset);
+
 /** What the caller knows when a command arrives. */
 struct CommandContext {
   /** Pointer position in layout coordinates. */

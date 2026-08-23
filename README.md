@@ -133,6 +133,8 @@ caliper guide horizontal
 caliper frame              # a marker box centred on the pointer
 caliper frame thirds       # ...with a rule-of-thirds grid
 caliper frame golden       # ...or the golden section
+caliper ruler horizontal   # a ruler bar with ticks, from the pointer
+caliper ruler vertical
 caliper edit               # drag things about; G cycles a frame's grid,
                            # Delete removes, Esc done
 caliper clear              # remove everything

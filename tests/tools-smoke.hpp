@@ -12,5 +12,8 @@
 /** Checks frames draw, grid at the right fractions, and hit-test sanely. */
 [[nodiscard]] bool runFrameSmoke(QString &error);
 
+/** Checks ruler ticks step and grow correctly, and rulers draw where asked. */
+[[nodiscard]] bool runRulerSmoke(QString &error);
+
 /** Checks every control command's effect and reply. */
 [[nodiscard]] bool runSessionCommandSmoke(QString &error);

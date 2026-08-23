@@ -61,6 +61,7 @@ int main(int argc, char **argv) {
       {"session paint", runSessionPaintSmoke, 104},
       {"guide near", runGuideNearSmoke, 105},
       {"frames", runFrameSmoke, 107},
+      {"rulers", runRulerSmoke, 108},
       {"session commands", runSessionCommandSmoke, 106},
       {"overlay render", runOverlayRenderSmoke, 72},
       {"overlay cursor", runOverlayCursorSmoke, 73},

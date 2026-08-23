@@ -92,10 +92,60 @@ QRect dragFrame(const QRect &frame, FrameHandle handle, const QPoint &delta) {
   return moved;
 }
 
+int rulerTickHeight(int offset, int barThickness) {
+  if (offset % 100 == 0)
+    return barThickness;
+  if (offset % 50 == 0)
+    return barThickness * 2 / 3;
+  if (offset % 10 == 0)
+    return barThickness / 3;
+  return 0;
+}
+
+bool rulerTickLabelled(int offset) { return offset % 100 == 0; }
+
 void paintSession(QPainter &painter, const Session &session,
                   const QRect &monitorGeometry, int highlightedGuide) {
   painter.save();
   painter.setRenderHint(QPainter::Antialiasing, false);
+
+  constexpr int kRulerThickness = 26;
+  for (const Ruler &ruler : session.rulers) {
+    const QPoint origin = ruler.at - monitorGeometry.topLeft();
+    const QRect bar =
+        ruler.orientation == Qt::Horizontal
+            ? QRect(origin.x(), origin.y(), ruler.length, kRulerThickness)
+            : QRect(origin.x(), origin.y(), kRulerThickness, ruler.length);
+    if (!bar.intersects(QRect(QPoint(0, 0), monitorGeometry.size())))
+      continue;
+
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(theme::labelBackground());
+    painter.drawRect(bar);
+    painter.setPen(QPen(theme::labelMuted(), 1.0));
+
+    for (int offset = 0; offset <= ruler.length; ++offset) {
+      const int tick = rulerTickHeight(offset, kRulerThickness);
+      if (tick <= 0)
+        continue;
+      if (ruler.orientation == Qt::Horizontal) {
+        const int x = bar.left() + offset;
+        painter.drawLine(x, bar.top(), x, bar.top() + tick);
+      } else {
+        const int y = bar.top() + offset;
+        painter.drawLine(bar.left(), y, bar.left() + tick, y);
+      }
+      if (!rulerTickLabelled(offset) || offset == 0)
+        continue;
+      const QPointF at =
+          ruler.orientation == Qt::Horizontal
+              ? QPointF(bar.left() + offset, bar.bottom() - 7.0)
+              : QPointF(bar.right() - 7.0, bar.top() + offset);
+      theme::paintLabel(painter, QString::number(offset), at,
+                        theme::Anchor::Centered,
+                        QRectF(QPointF(), QSizeF(monitorGeometry.size())));
+    }
+  }
 
   for (int i = 0; i < session.frames.size(); ++i) {
     const Frame &frame = session.frames.at(i);
@@ -241,6 +291,36 @@ CommandOutcome applySessionCommand(const Session &session,
                      {QStringLiteral("y"), frame.rect.y()},
                      {QStringLiteral("width"), frame.rect.width()},
                      {QStringLiteral("height"), frame.rect.height()}};
+    return outcome;
+  }
+
+  if (name == QStringLiteral("ruler")) {
+    const QString orientationName =
+        command.value(QStringLiteral("orientation")).toString();
+    if (orientationName != QStringLiteral("vertical") &&
+        orientationName != QStringLiteral("horizontal"))
+      return fail(QStringLiteral("orientation must be vertical or horizontal"));
+    if (!context.cursorKnown && !command.contains(QStringLiteral("x")))
+      return fail(QStringLiteral("could not find the pointer"));
+
+    Ruler ruler;
+    ruler.orientation = orientationName == QStringLiteral("vertical")
+                            ? Qt::Vertical
+                            : Qt::Horizontal;
+    ruler.at = command.contains(QStringLiteral("x"))
+                   ? QPoint(command.value(QStringLiteral("x")).toInt(),
+                            command.value(QStringLiteral("y")).toInt())
+                   : context.cursor;
+    const int length = command.value(QStringLiteral("length")).toInt(600);
+    if (length <= 0)
+      return fail(QStringLiteral("a ruler needs a positive length"));
+    ruler.length = length;
+
+    outcome.session.rulers.append(ruler);
+    outcome.sessionChanged = true;
+    outcome.reply = {{QStringLiteral("ok"), true},
+                     {QStringLiteral("rulers"), outcome.session.rulers.size()},
+                     {QStringLiteral("length"), ruler.length}};
     return outcome;
   }
 

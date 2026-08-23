@@ -264,6 +264,12 @@ QJsonObject commandFor(const QStringList &words) {
             {QStringLiteral("orientation"),
              orientation.isEmpty() ? QStringLiteral("vertical") : orientation}};
   }
+  if (name == QStringLiteral("ruler")) {
+    const QString orientation = words.value(1);
+    return {{QStringLiteral("command"), QStringLiteral("ruler")},
+            {QStringLiteral("orientation"),
+             orientation.isEmpty() ? QStringLiteral("horizontal") : orientation}};
+  }
   if (name == QStringLiteral("frame")) {
     QJsonObject command{{QStringLiteral("command"), QStringLiteral("frame")}};
     const QString grid = words.value(1);
@@ -335,7 +341,8 @@ int main(int argc, char **argv) {
   parser.addPositionalArgument(
       QStringLiteral("command"),
       QStringLiteral("tools | guide [vertical|horizontal] | "
-                     "frame [thirds|golden] | edit | clear | status | stop. "
+                     "frame [thirds|golden] | ruler [horizontal|vertical] | "
+                     "edit | clear | status | stop. "
                      "With none, freezes the screen to measure."),
       QStringLiteral("[command]"));
   parser.process(application);

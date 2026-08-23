@@ -318,6 +318,61 @@ bool runFrameSmoke(QString &error) {
   return true;
 }
 
+bool runRulerSmoke(QString &error) {
+  constexpr int kThickness = 26;
+
+  // Ticks step by ten and grow at fifty and a hundred, so the scale can be
+  // read without counting.
+  if (rulerTickHeight(0, kThickness) != kThickness ||
+      rulerTickHeight(100, kThickness) != kThickness) {
+    error = QStringLiteral("Hundreds are not full height");
+    return false;
+  }
+  if (rulerTickHeight(50, kThickness) >= kThickness ||
+      rulerTickHeight(50, kThickness) <= rulerTickHeight(10, kThickness)) {
+    error = QStringLiteral("Fifties are not between tens and hundreds");
+    return false;
+  }
+  if (rulerTickHeight(10, kThickness) <= 0) {
+    error = QStringLiteral("Tens have no tick");
+    return false;
+  }
+  for (const int between : {1, 7, 13, 49, 99}) {
+    if (rulerTickHeight(between, kThickness) != 0) {
+      error = QStringLiteral("Offset %1 drew a tick").arg(between);
+      return false;
+    }
+  }
+  if (!rulerTickLabelled(200) || rulerTickLabelled(50) ||
+      rulerTickLabelled(10)) {
+    error = QStringLiteral("Only hundreds should be labelled");
+    return false;
+  }
+
+  // A ruler is drawn where it was put, in the coordinates of the monitor it
+  // lands on rather than the layout's.
+  Session session;
+  session.rulers = {Ruler{QPoint(2700, 300), 400, Qt::Horizontal}};
+  const QImage right = paintOn(session, kRightMonitor);
+  const int inside = columnLitBetween(right, 200, 300, 300 + kThickness - 1);
+  if (inside <= 0) {
+    error = QStringLiteral("A ruler at layout x=2700 was not drawn on the "
+                           "right monitor");
+    return false;
+  }
+  // Past its end there should be nothing: 2700+400 is local 540.
+  if (columnLitBetween(right, 600, 300, 300 + kThickness - 1) != 0) {
+    error = QStringLiteral("The ruler was drawn past its length");
+    return false;
+  }
+  if (columnLitBetween(paintOn(session, kLeftMonitor), 200, 300,
+                       300 + kThickness - 1) != 0) {
+    error = QStringLiteral("A ruler on the right monitor was drawn on the left");
+    return false;
+  }
+  return true;
+}
+
 bool runSessionCommandSmoke(QString &error) {
   CommandContext context;
   context.cursor = QPoint(1234, 567);
@@ -484,6 +539,31 @@ bool runSessionCommandSmoke(QString &error) {
       context);
   if (flat.reply.value(QStringLiteral("ok")).toBool()) {
     error = QStringLiteral("A zero-width frame was accepted");
+    return false;
+  }
+
+  // A ruler takes the pointer when given no position, and refuses a length
+  // that would draw nothing.
+  const CommandOutcome ruled = applySessionCommand(
+      Session{},
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("ruler")},
+                  {QStringLiteral("orientation"), QStringLiteral("horizontal")}},
+      context);
+  if (!ruled.reply.value(QStringLiteral("ok")).toBool() ||
+      ruled.session.rulers.size() != 1 ||
+      ruled.session.rulers.at(0).at != context.cursor) {
+    error = QStringLiteral("A ruler was not placed at the pointer");
+    return false;
+  }
+  const CommandOutcome flatRuler = applySessionCommand(
+      Session{},
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("ruler")},
+                  {QStringLiteral("orientation"), QStringLiteral("horizontal")},
+                  {QStringLiteral("x"), 0}, {QStringLiteral("y"), 0},
+                  {QStringLiteral("length"), 0}},
+      context);
+  if (flatRuler.reply.value(QStringLiteral("ok")).toBool()) {
+    error = QStringLiteral("A zero-length ruler was accepted");
     return false;
   }
 

@@ -120,6 +120,35 @@ $ caliper --color-at 642,738 --copy
 {"b":103,"copied":true,"g":72,"hex":"#3a4867","r":58,"rgb":"rgb(58, 72, 103)"}
 ```
 
+## Tools that stay on screen
+
+Measuring freezes the screen. The tools below do the opposite: they float over
+your live desktop on a click-through surface, so you keep using your apps
+underneath while they stay put.
+
+```bash
+caliper tools              # start them; they persist until stopped
+caliper guide vertical     # drop a guide at the pointer
+caliper guide horizontal
+caliper edit               # grab guides to move them; Delete removes, Esc done
+caliper clear              # remove everything
+caliper status             # what is on screen, as JSON
+caliper stop
+```
+
+Guides live in Hyprland's layout coordinates, so one dropped on the left
+display keeps its place and a horizontal guide runs across every monitor. They
+are saved to `~/.config/caliper/session.json` and come back when you start the
+tools again.
+
+Bind the ones you use:
+
+```lua
+o.bind("SUPER + ALT + G", "Caliper: vertical guide", "caliper guide vertical")
+o.bind("SUPER + ALT + H", "Caliper: horizontal guide", "caliper guide horizontal")
+o.bind("SUPER + ALT + E", "Caliper: edit guides", "caliper edit")
+```
+
 ## Appearance
 
 Caliper reads the accent colour and light/dark mode from your current Omarchy

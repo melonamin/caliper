@@ -5,9 +5,12 @@
  * without needing the log.
  */
 #include "capture-smoke.hpp"
+#include "control-smoke.hpp"
 #include "edges-smoke.hpp"
 #include "loupe-smoke.hpp"
 #include "measure-smoke.hpp"
+#include "session-smoke.hpp"
+#include "tools-smoke.hpp"
 #include "overlay-smoke.hpp"
 
 #include "theme.hpp"
@@ -50,6 +53,14 @@ int main(int argc, char **argv) {
       {"loupe region", runLoupeRegionSmoke, 89},
       {"loupe placement", runLoupePlacementSmoke, 90},
       {"measure formatting", runMeasureFormatSmoke, 80},
+      {"control round trip", runControlRoundTripSmoke, 102},
+      {"control lifecycle", runControlLifecycleSmoke, 103},
+      {"session round trip", runSessionRoundTripSmoke, 99},
+      {"session salvage", runSessionSalvageSmoke, 100},
+      {"session file", runSessionFileSmoke, 101},
+      {"session paint", runSessionPaintSmoke, 104},
+      {"guide near", runGuideNearSmoke, 105},
+      {"session commands", runSessionCommandSmoke, 106},
       {"overlay render", runOverlayRenderSmoke, 72},
       {"overlay cursor", runOverlayCursorSmoke, 73},
       {"overlay hover measure", runOverlayHoverMeasureSmoke, 81},

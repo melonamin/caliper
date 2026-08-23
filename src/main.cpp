@@ -5,10 +5,12 @@
  * (https://github.com/tobi/omasnap), MIT licensed.
  */
 #include "capture.hpp"
+#include "control.hpp"
 #include "edges.hpp"
 #include "loupe.hpp"
 #include "measure.hpp"
 #include "overlay.hpp"
+#include "persistent.hpp"
 #include "theme.hpp"
 
 #include <LayerShellQt/Window>
@@ -236,6 +238,40 @@ int runColorAt(const QString &spec, bool copy, bool asRgb) {
   return 0;
 }
 
+/** Sends one command to a running tools instance and prints the reply. */
+int forwardCommand(const QJsonObject &command) {
+  QJsonObject reply;
+  QString error;
+  if (!sendControlCommand(command, reply, error)) {
+    std::fprintf(stderr, "%s\n", qPrintable(error));
+    std::fprintf(stderr, "Start one with: caliper tools\n");
+    return 1;
+  }
+  std::printf("%s\n",
+              QJsonDocument(reply).toJson(QJsonDocument::Compact).constData());
+  return reply.value(QStringLiteral("ok")).toBool() ? 0 : 1;
+}
+
+/**
+ * Turns a subcommand into a control command, or returns an empty object when
+ * the words do not name one.
+ */
+QJsonObject commandFor(const QStringList &words) {
+  const QString name = words.value(0);
+  if (name == QStringLiteral("guide")) {
+    const QString orientation = words.value(1);
+    return {{QStringLiteral("command"), QStringLiteral("guide")},
+            {QStringLiteral("orientation"),
+             orientation.isEmpty() ? QStringLiteral("vertical") : orientation}};
+  }
+  if (name == QStringLiteral("edit") || name == QStringLiteral("clear") ||
+      name == QStringLiteral("status"))
+    return {{QStringLiteral("command"), name}};
+  if (name == QStringLiteral("stop"))
+    return {{QStringLiteral("command"), QStringLiteral("quit")}};
+  return {};
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -289,6 +325,11 @@ int main(int argc, char **argv) {
                      "to the current Omarchy theme's accent."),
       QStringLiteral("colour"));
   parser.addOption(accentOption);
+  parser.addPositionalArgument(
+      QStringLiteral("command"),
+      QStringLiteral("tools | guide [vertical|horizontal] | edit | clear | "
+                     "status | stop. With none, freezes the screen to measure."),
+      QStringLiteral("[command]"));
   parser.process(application);
 
   const QColor accentOverride =
@@ -308,6 +349,25 @@ int main(int argc, char **argv) {
   if (parser.isSet(colorOption))
     return runColorAt(parser.value(colorOption), parser.isSet(copyOption),
                       parser.isSet(rgbOption));
+
+  const QStringList words = parser.positionalArguments();
+  if (!words.isEmpty() && words.first() != QStringLiteral("tools")) {
+    const QJsonObject command = commandFor(words);
+    if (command.isEmpty()) {
+      std::fprintf(stderr, "Unknown command: %s\n",
+                   qPrintable(words.first()));
+      return 2;
+    }
+    // Every command but `tools` belongs to whichever instance is already up,
+    // because a keybind can only ever start a new process.
+    return forwardCommand(command);
+  }
+  const bool toolsMode = !words.isEmpty();
+
+  if (toolsMode && controlServerRunning()) {
+    std::fprintf(stderr, "Caliper tools are already running\n");
+    return 0;
+  }
 
   // Without the layer-shell integration plugin Qt quietly falls back to xcb
   // and opens an ordinary XWayland window: no overlay, no keyboard grab, and
@@ -333,6 +393,17 @@ int main(int argc, char **argv) {
   instanceLock.setStaleLockTime(0);
   if (!instanceLock.tryLock(0))
     return 0;
+
+  if (toolsMode) {
+    application.setQuitOnLastWindowClosed(false);
+    auto *tools = new PersistentOverlay(&application);
+    QString toolsError;
+    if (!tools->start(toolsError)) {
+      std::fprintf(stderr, "%s\n", qPrintable(toolsError));
+      return 1;
+    }
+    return application.exec();
+  }
 
   CaptureData capture;
   QString error;

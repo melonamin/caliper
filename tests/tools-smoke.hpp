@@ -1,0 +1,13 @@
+/** @fileoverview Declares persistent-tool drawing and command checks. */
+#pragma once
+
+#include <QString>
+
+/** Checks guides are drawn on the monitors they cross, and only those. */
+[[nodiscard]] bool runSessionPaintSmoke(QString &error);
+
+/** Checks the guide nearest a point is found, and none when too far. */
+[[nodiscard]] bool runGuideNearSmoke(QString &error);
+
+/** Checks every control command's effect and reply. */
+[[nodiscard]] bool runSessionCommandSmoke(QString &error);

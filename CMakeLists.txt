@@ -13,20 +13,30 @@ find_package(LayerShellQt REQUIRED)
 set(CALIPER_CORE_SOURCES
   src/capture.cpp
   src/capture.hpp
+  src/control.cpp
+  src/control.hpp
   src/edges.cpp
   src/edges.hpp
   src/loupe.cpp
   src/loupe.hpp
   src/measure.cpp
   src/measure.hpp
+  src/session.cpp
+  src/session.hpp
+  src/tools.cpp
+  src/tools.hpp
   src/overlay.cpp
   src/overlay.hpp
   src/theme.cpp
   src/theme.hpp
 )
 
+# persistent.cpp owns the layer-shell windows, so only the app links it; the
+# smoke suite gets the same logic through tools.cpp without needing LayerShellQt.
 qt_add_executable(caliper
   src/main.cpp
+  src/persistent.cpp
+  src/persistent.hpp
   ${CALIPER_CORE_SOURCES}
 )
 target_include_directories(caliper PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -48,12 +58,18 @@ qt_add_executable(caliper-smoke
   tests/synthetic.hpp
   tests/capture-smoke.cpp
   tests/capture-smoke.hpp
+  tests/control-smoke.cpp
+  tests/control-smoke.hpp
   tests/edges-smoke.cpp
   tests/edges-smoke.hpp
   tests/loupe-smoke.cpp
   tests/loupe-smoke.hpp
   tests/measure-smoke.cpp
   tests/measure-smoke.hpp
+  tests/session-smoke.cpp
+  tests/session-smoke.hpp
+  tests/tools-smoke.cpp
+  tests/tools-smoke.hpp
   tests/overlay-smoke.cpp
   tests/overlay-smoke.hpp
   ${CALIPER_CORE_SOURCES}

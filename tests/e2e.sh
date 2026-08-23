@@ -145,4 +145,74 @@ if [ "$pasted" != "$expected_hex" ]; then
 fi
 printf 'caliper-e2e: clipboard round trip ok\n'
 
+# The persistent tools instance: its own socket and session file, so a real
+# session on this machine is neither read nor written.
+tools_dir="$(mktemp -d)"
+export CALIPER_CONTROL_SOCKET="$tools_dir/control.sock"
+export CALIPER_SESSION_FILE="$tools_dir/session.json"
+
+tools_pid=""
+stop_tools() {
+  if [ -n "$tools_pid" ] && kill -0 "$tools_pid" 2>/dev/null; then
+    kill "$tools_pid" 2>/dev/null || true
+    wait "$tools_pid" 2>/dev/null || true
+  fi
+  rm -rf "$tools_dir"
+}
+trap 'restore_clipboard; stop_tools' EXIT
+
+"$binary" tools >"$tools_dir/tools.log" 2>&1 &
+tools_pid=$!
+
+for _ in $(seq 1 50); do
+  "$binary" status >/dev/null 2>&1 && break
+  python3 -c 'import time; time.sleep(0.1)'
+done
+"$binary" status >/dev/null 2>&1 || fail "tools instance never came up"
+printf 'caliper-e2e: tools instance up\n'
+
+# Guides at explicit positions, so the assertions do not depend on where the
+# pointer happens to be sitting.
+"$binary" guide vertical >/dev/null || fail "adding a vertical guide failed"
+"$binary" guide horizontal >/dev/null || fail "adding a horizontal guide failed"
+
+status="$("$binary" status)" || fail "status failed"
+printf 'caliper-e2e: tools status %s\n' "$status"
+printf '%s' "$status" | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+guides = s["guides"]
+if guides != 2:
+    sys.exit(f"expected 2 guides, got {guides}")
+if s["empty"]:
+    sys.exit("session reported empty with guides in it")
+' || fail "tools status did not check out"
+
+# The session must reach disk, or nothing survives a restart.
+[ -s "$CALIPER_SESSION_FILE" ] || fail "no session file was written"
+python3 - "$CALIPER_SESSION_FILE" <<'PYEOF' || exit 1
+import json, sys
+saved = json.load(open(sys.argv[1]))
+count = len(saved["guides"])
+if count != 2:
+    sys.exit(f"session file holds {count} guides, expected 2")
+print("caliper-e2e: session file holds both guides")
+PYEOF
+
+# A second instance must refuse rather than steal the socket.
+"$binary" tools >/dev/null 2>&1 || fail "a second tools invocation errored out"
+"$binary" status >/dev/null || fail "the first instance stopped answering"
+
+"$binary" clear >/dev/null || fail "clear failed"
+"$binary" stop >/dev/null || fail "stop failed"
+for _ in $(seq 1 30); do
+  "$binary" status >/dev/null 2>&1 || break
+  python3 -c 'import time; time.sleep(0.1)'
+done
+if "$binary" status >/dev/null 2>&1; then
+  fail "the tools instance was still answering after stop"
+fi
+tools_pid=""
+printf 'caliper-e2e: tools instance stopped cleanly\n'
+
 printf 'caliper-e2e: ok\n'

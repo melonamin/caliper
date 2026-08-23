@@ -29,7 +29,11 @@ cursor: element bounds, gaps between elements, colours, guides.
 | `src/edges.cpp/.hpp` | Edge detection: ray scans, element snapping, bounds snapping |
 | `src/loupe.cpp/.hpp` | Magnifier, colour sampling, and its placement |
 | `src/measure.cpp/.hpp` | Units and how a measurement is worded |
-| `src/overlay.cpp/.hpp` | The measuring surface: input, modes, painting |
+| `src/overlay.cpp/.hpp` | The frozen measuring surface: input, modes, painting |
+| `src/session.cpp/.hpp` | Persistent items and their on-disk form |
+| `src/tools.cpp/.hpp` | Persistent-tool drawing and commands, window-free |
+| `src/persistent.cpp/.hpp` | The click-through and edit layer surfaces |
+| `src/control.cpp/.hpp` | The control socket a running instance listens on |
 | `src/theme.cpp/.hpp` | Palette read from the Omarchy theme, fonts, label chips |
 | `tests/synthetic.cpp/.hpp` | Synthetic captures with known geometry, for compositor-free tests |
 | `tests/capture-smoke.cpp` | Unit checks: coordinate spaces, runtime directory |
@@ -102,6 +106,15 @@ hyprctl layers | grep caliper
   the cursor, and the widget behaves as though the mouse never arrived. Use
   `moveCursorTo` in `tests/overlay-smoke.cpp`, which primes from a neighbouring
   point.
+- **A Wayland surface accepts input everywhere unless given an input region,
+  and Qt reads an empty mask as "no mask".** `clickThroughMask()` therefore
+  returns a single pixel *outside* the surface: the region exists so it is
+  sent, and none of it overlaps the window. Verified at the protocol level
+  with `WAYLAND_DEBUG=1`, which shows `wl_region.add(-1, -1, 1, 1)` followed
+  by `set_input_region`.
+- **Keep persistent-tool logic in `tools.cpp`, not `persistent.cpp`.** Only
+  the app links LayerShellQt; the smoke suite reaches the same drawing and
+  command handling through `tools.cpp` without needing a compositor.
 - **A stale `HYPRLAND_INSTANCE_SIGNATURE` is the usual reason nothing works.**
   A terminal that outlives a Hyprland restart keeps the signature it started
   with, and the dead instance leaves its socket *file* on disk, so existence

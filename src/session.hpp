@@ -66,9 +66,21 @@ struct Ruler {
   bool operator==(const Ruler &) const = default;
 };
 
+/**
+ * A measurement kept on screen. Stored in layout coordinates like everything
+ * else, so it survives the session that took it and lands in the same place
+ * on the display it was taken from.
+ */
+struct Measurement {
+  QRect rect;
+
+  bool operator==(const Measurement &) const = default;
+};
+
 /** Everything the persistent surface is currently showing. */
 struct Session {
   QVector<Guide> guides;
+  QVector<Measurement> measurements;
   QVector<Frame> frames;
   QVector<Ruler> rulers;
   QVector<ScreenOutline> screens;

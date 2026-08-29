@@ -59,12 +59,13 @@ bool rectFromJson(const QJsonObject &object, QRect &rect) {
 } // namespace
 
 bool Session::isEmpty() const {
-  return guides.isEmpty() && frames.isEmpty() && rulers.isEmpty() &&
-         screens.isEmpty() && !mockup.visible;
+  return guides.isEmpty() && measurements.isEmpty() && frames.isEmpty() &&
+         rulers.isEmpty() && screens.isEmpty() && !mockup.visible;
 }
 
 void Session::clear() {
   guides.clear();
+  measurements.clear();
   frames.clear();
   rulers.clear();
   screens.clear();
@@ -78,6 +79,10 @@ QJsonObject Session::toJson() const {
         {QStringLiteral("position"), guide.position},
         {QStringLiteral("orientation"), orientationName(guide.orientation)}});
   }
+
+  QJsonArray measurementArray;
+  for (const Measurement &measurement : measurements)
+    measurementArray.append(rectToJson(measurement.rect));
 
   QJsonArray frameArray;
   for (const Frame &frame : frames) {
@@ -117,6 +122,7 @@ QJsonObject Session::toJson() const {
 
   return {{QStringLiteral("version"), 1},
           {QStringLiteral("guides"), guideArray},
+          {QStringLiteral("measurements"), measurementArray},
           {QStringLiteral("frames"), frameArray},
           {QStringLiteral("rulers"), rulerArray},
           {QStringLiteral("screens"), screenArray},
@@ -137,6 +143,19 @@ Session Session::fromJson(const QJsonObject &object) {
         Guide{entry.value(QStringLiteral("position")).toInt(),
               orientationFrom(
                   entry.value(QStringLiteral("orientation")).toString())});
+  }
+
+  const QJsonArray measurementArray =
+      object.value(QStringLiteral("measurements")).toArray();
+  for (const QJsonValue value : measurementArray) {
+    if (!value.isObject())
+      continue;
+    QRect rect;
+    // A measurement with no area would draw nothing and could never be
+    // cleared by pointing at it.
+    if (!rectFromJson(value.toObject(), rect))
+      continue;
+    session.measurements.append(Measurement{rect});
   }
 
   const QJsonArray frameArray = object.value(QStringLiteral("frames")).toArray();

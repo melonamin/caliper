@@ -486,8 +486,10 @@ bool runOverlayPinsSmoke(QString &error) {
                 .arg(overlay.pinned().size());
     return false;
   }
-  if (overlay.pinned().at(0).rect != QRect(100, 160, 200, 120) ||
-      overlay.pinned().at(1).rect != QRect(380, 160, 200, 120)) {
+  // Pins are stored in layout coordinates, so on this 2x monitor the device
+  // rects halve: 100,160 200x120 becomes 50,80 100x60.
+  if (overlay.pinned().at(0).rect != QRect(50, 80, 100, 60) ||
+      overlay.pinned().at(1).rect != QRect(190, 80, 100, 60)) {
     error = QStringLiteral("Pinned the wrong rects: %1x%2 and %3x%4")
                 .arg(overlay.pinned().at(0).rect.width())
                 .arg(overlay.pinned().at(0).rect.height())
@@ -510,6 +512,25 @@ bool runOverlayPinsSmoke(QString &error) {
   if (overlay.pinned().size() != 2) {
     error = QStringLiteral("Pins were lost when the cursor moved away");
     return false;
+  }
+
+  // A measurement outlives the session that took it: this is what makes a
+  // measuring pass something you can walk away from.
+  {
+    CaliperOverlay reopened(gapScene());
+    reopened.resize(kLogicalSize);
+    reopened.show();
+    reopened.start();
+    QCoreApplication::processEvents();
+    if (reopened.pinned().size() != 2) {
+      error = QStringLiteral("A new session restored %1 measurements, not 2")
+                  .arg(reopened.pinned().size());
+      return false;
+    }
+    if (reopened.pinned().at(0).rect != overlay.pinned().at(0).rect) {
+      error = QStringLiteral("A restored measurement moved");
+      return false;
+    }
   }
 
   // One Escape clears every mark rather than unwinding one at a time.
@@ -625,6 +646,72 @@ bool runOverlayKeyCardSmoke(QString &error) {
   // The status line must stay short enough to read at a glance.
   const QString hint = overlay.status();
   static_cast<void>(hint);
+  return true;
+}
+
+bool runOverlayAdjustSmoke(QString &error) {
+  CaliperOverlay overlay(gapScene());
+  overlay.resize(kLogicalSize);
+  overlay.show();
+
+  // Ctrl measures exactly what was drawn. Snapping is worse than useless on
+  // content where every pixel is an edge.
+  QTest::mousePress(&overlay, Qt::LeftButton, Qt::ControlModifier,
+                    QPoint(60, 50));
+  QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::ControlModifier,
+                      QPoint(160, 130));
+  QCoreApplication::processEvents();
+  if (!overlay.held().valid) {
+    error = QStringLiteral("A raw drag measured nothing");
+    return false;
+  }
+  // Logical 60,50 to 160,130 is device 120,100 to 320,260: 200x160 as drawn,
+  // not the block it overlaps.
+  if (overlay.held().rect.width() != 200 || overlay.held().rect.height() != 160) {
+    error = QStringLiteral("A raw drag snapped anyway: %1x%2, expected 200x160")
+                .arg(overlay.held().rect.width())
+                .arg(overlay.held().rect.height());
+    return false;
+  }
+
+  // Arrows move it a pixel at a time, ten with shift, without resizing it.
+  const QRect before = overlay.held().rect;
+  QTest::keyClick(&overlay, Qt::Key_Right);
+  QCoreApplication::processEvents();
+  if (overlay.held().rect != before.translated(1, 0)) {
+    error = QStringLiteral("An arrow did not move the measurement one pixel");
+    return false;
+  }
+  QTest::keyClick(&overlay, Qt::Key_Down, Qt::ShiftModifier);
+  QCoreApplication::processEvents();
+  if (overlay.held().rect != before.translated(1, 10)) {
+    error = QStringLiteral("Shift and an arrow did not move it ten pixels");
+    return false;
+  }
+  if (overlay.held().rect.size() != before.size()) {
+    error = QStringLiteral("Nudging resized the measurement");
+    return false;
+  }
+
+  // Dragging from inside carries it rather than starting a new measurement.
+  const QRect carried = overlay.held().rect;
+  const QPoint inside(qRound(carried.center().x() / 2.0),
+                      qRound(carried.center().y() / 2.0));
+  QTest::mousePress(&overlay, Qt::LeftButton, Qt::KeyboardModifiers(), inside);
+  QTest::mouseMove(&overlay, inside + QPoint(20, 15));
+  QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::KeyboardModifiers(),
+                      inside + QPoint(20, 15));
+  QCoreApplication::processEvents();
+  if (overlay.held().rect.size() != carried.size()) {
+    error = QStringLiteral("Carrying the measurement resized it: %1x%2")
+                .arg(overlay.held().rect.width())
+                .arg(overlay.held().rect.height());
+    return false;
+  }
+  if (overlay.held().rect.topLeft() == carried.topLeft()) {
+    error = QStringLiteral("Dragging from inside did not move the measurement");
+    return false;
+  }
   return true;
 }
 

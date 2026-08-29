@@ -72,8 +72,13 @@ public:
   [[nodiscard]] bool crosshairShown() const { return showCrosshair_; }
   [[nodiscard]] bool keysShown() const { return showKeys_; }
   [[nodiscard]] ColorVision colorVision() const { return colorVision_; }
-  /** Measurements kept on screen by Space, in the order they were pinned. */
-  [[nodiscard]] QVector<SnapResult> pinned() const { return pinned_; }
+  /**
+   * Measurements kept on screen by Space. They live in the session alongside
+   * guides, so a measuring session can be left and come back to.
+   */
+  [[nodiscard]] QVector<Measurement> pinned() const {
+    return session_.measurements;
+  }
   /**
    * Guides are the same objects the persistent tools show, stored in layout
    * coordinates and shared through the session file. A guide dropped while
@@ -135,6 +140,9 @@ private:
   /** Widget-space rect covering the given inclusive device-pixel rect. */
   [[nodiscard]] QRectF logicalRectFor(const QRect &deviceRect) const;
   [[nodiscard]] QRect deviceRectFor(const QRectF &logicalRect) const;
+  /** Device pixels of this monitor to layout coordinates, and back. */
+  [[nodiscard]] QRect toLayoutRect(const QRect &deviceRect) const;
+  [[nodiscard]] QRect toDeviceRect(const QRect &layoutRect) const;
   [[nodiscard]] QString hintText() const;
 
   /** Everything the overlay shows, in one place so the widget and the
@@ -153,9 +161,13 @@ private:
   void paintLoupePanel(QPainter &painter);
   void copyColor(bool asRgb);
   void addGuide(Qt::Orientation orientation);
-  /** Writes guides to the session file and tells any running tools. */
-  void persistGuides();
+  /** Writes the session to disk and tells any running tools. */
+  void persistSession();
   void pinCurrent();
+  /** Moves the held measurement, or every guide under the cursor, by a step. */
+  void nudge(QPoint step);
+  /** Whether snapping is suspended, for measuring textured content raw. */
+  [[nodiscard]] bool snappingSuspended() const { return suspendSnapping_; }
   void clearMarks();
   void copySummary();
   void saveAnnotated();
@@ -183,8 +195,12 @@ private:
   bool showLoupe_ = false;
   bool showCrosshair_ = false;
   bool showKeys_ = false;
+  /** Ctrl measures raw: some content has no edges worth snapping to. */
+  bool suspendSnapping_ = false;
+  /** A held measurement being dragged to a new place. */
+  bool movingHeld_ = false;
+  QPoint moveAnchor_;
   ColorVision colorVision_ = ColorVision::Normal;
-  QVector<SnapResult> pinned_;
   Session session_;
   QString lastCopied_;
   Tolerance tolerance_ = kDefaultTolerance;

@@ -36,6 +36,9 @@
 /** Checks the key card opens, closes, and unwinds before the marks do. */
 [[nodiscard]] bool runOverlayKeyCardSmoke(QString &error);
 
+/** Checks raw drags, nudging, and carrying a held measurement. */
+[[nodiscard]] bool runOverlayAdjustSmoke(QString &error);
+
 /** Checks the tolerance keys move and clamp. */
 [[nodiscard]] bool runOverlayToleranceSmoke(QString &error);
 

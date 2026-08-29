@@ -14,6 +14,8 @@ namespace {
 Session populated() {
   Session session;
   session.guides = {Guide{100, Qt::Vertical}, Guide{240, Qt::Horizontal}};
+  session.measurements = {Measurement{QRect(12, 24, 100, 80)},
+                          Measurement{QRect(300, 40, 60, 60)}};
   session.frames = {Frame{QRect(10, 20, 300, 200), FrameGrid::Thirds,
                           QStringLiteral("hero")},
                     Frame{QRect(400, 50, 120, 90), FrameGrid::GoldenRatio, {}}};
@@ -33,6 +35,10 @@ bool runSessionRoundTripSmoke(QString &error) {
 
   if (restored.guides != original.guides) {
     error = QStringLiteral("Guides changed across a round trip");
+    return false;
+  }
+  if (restored.measurements != original.measurements) {
+    error = QStringLiteral("Measurements changed across a round trip");
     return false;
   }
   if (restored.frames != original.frames) {
@@ -80,6 +86,10 @@ bool runSessionSalvageSmoke(QString &error) {
       {"orientation": "vertical"},
       "not an object"
     ],
+    "measurements": [
+      {"x": 1, "y": 1, "width": 0, "height": 10},
+      {"x": 5, "y": 5, "width": 40, "height": 30}
+    ],
     "frames": [
       {"x": 1, "y": 2, "width": 0, "height": 50},
       {"x": 5, "y": 6, "width": 30, "height": 40, "grid": "nonsense"}
@@ -104,6 +114,12 @@ bool runSessionSalvageSmoke(QString &error) {
   }
   if (session.frames.at(0).grid != FrameGrid::None) {
     error = QStringLiteral("An unknown grid name should fall back to none");
+    return false;
+  }
+  if (session.measurements.size() != 1 ||
+      session.measurements.at(0).rect.width() != 40) {
+    error = QStringLiteral("Expected one usable measurement, got %1")
+                .arg(session.measurements.size());
     return false;
   }
   if (!session.rulers.isEmpty()) {

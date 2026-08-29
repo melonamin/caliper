@@ -3,6 +3,7 @@
 
 #include "loupe.hpp"
 #include "control.hpp"
+#include "tools.hpp"
 #include "theme.hpp"
 
 #include <QApplication>
@@ -312,6 +313,21 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
                                         : Unit::DevicePixels;
     update();
     return;
+  case Qt::Key_Left:
+  case Qt::Key_Right:
+  case Qt::Key_Up:
+  case Qt::Key_Down: {
+    event->accept();
+    // Ten with shift, for crossing a gap without forty presses.
+    const int step = event->modifiers().testFlag(Qt::ShiftModifier) ? 10 : 1;
+    const QPoint delta =
+        event->key() == Qt::Key_Left    ? QPoint(-step, 0)
+        : event->key() == Qt::Key_Right ? QPoint(step, 0)
+        : event->key() == Qt::Key_Up    ? QPoint(0, -step)
+                                        : QPoint(0, step);
+    nudge(delta);
+    return;
+  }
   case Qt::Key_Question:
   case Qt::Key_Slash:
     event->accept();
@@ -374,6 +390,14 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
 
 void CaliperOverlay::mouseMoveEvent(QMouseEvent *event) {
   cursor_ = event->position();
+  if (movingHeld_) {
+    const QPoint device = devicePointFor(cursor_);
+    held_.rect.translate(device - moveAnchor_);
+    moveAnchor_ = device;
+    updateGaps();
+    update();
+    return;
+  }
   if (dragging_) {
     dragCurrent_ = cursor_;
     if (rulerDragging_)
@@ -391,6 +415,16 @@ void CaliperOverlay::mousePressEvent(QMouseEvent *event) {
     return;
   }
   event->accept();
+  // A press inside the held measurement picks it up rather than starting a
+  // new one, so a snapped result can be carried somewhere for comparison.
+  const QPoint devicePress = devicePointFor(event->position());
+  if (held_.valid && held_.rect.contains(devicePress) &&
+      !event->modifiers().testFlag(Qt::ShiftModifier)) {
+    movingHeld_ = true;
+    moveAnchor_ = devicePress;
+    return;
+  }
+  suspendSnapping_ = event->modifiers().testFlag(Qt::ControlModifier);
   dragging_ = true;
   rulerDragging_ = event->modifiers().testFlag(Qt::ShiftModifier);
   dragOrigin_ = event->position();
@@ -407,11 +441,18 @@ void CaliperOverlay::mousePressEvent(QMouseEvent *event) {
 }
 
 void CaliperOverlay::mouseReleaseEvent(QMouseEvent *event) {
+  if (event->button() == Qt::LeftButton && movingHeld_) {
+    event->accept();
+    movingHeld_ = false;
+    return;
+  }
   if (event->button() != Qt::LeftButton || !dragging_) {
     QWidget::mouseReleaseEvent(event);
     return;
   }
   event->accept();
+  const bool raw = suspendSnapping_;
+  suspendSnapping_ = false;
   dragging_ = false;
   dragCurrent_ = event->position();
 
@@ -447,6 +488,14 @@ void CaliperOverlay::mouseReleaseEvent(QMouseEvent *event) {
     cursor_ = dragCurrent_;
     updateHover();
     held_ = hovered_.enclosed() ? hovered_ : SnapResult{};
+  } else if (raw) {
+    // Measured exactly as drawn. Snapping is worse than useless on gradients
+    // and photographs, where every pixel is an edge.
+    SnapResult exact;
+    exact.rect = deviceRectFor(QRectF(dragOrigin_, dragCurrent_));
+    exact.valid = !exact.rect.isEmpty();
+    exact.leftFound = exact.rightFound = exact.topFound = exact.bottomFound = true;
+    held_ = exact;
   } else {
     const QRect loose = deviceRectFor(QRectF(dragOrigin_, dragCurrent_));
     QImage pixels;
@@ -795,10 +844,11 @@ void CaliperOverlay::paintCrosshair(QPainter &painter, const QRectF &bounds) {
 }
 
 void CaliperOverlay::paintPins(QPainter &painter, const QRectF &bounds) {
-  for (const SnapResult &pin : pinned_) {
-    if (!pin.valid)
+  for (const Measurement &pin : session_.measurements) {
+    const QRect deviceRect = toDeviceRect(pin.rect);
+    if (deviceRect.isEmpty())
       continue;
-    const QRectF box = logicalRectFor(pin.rect);
+    const QRectF box = logicalRectFor(deviceRect);
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, false);
     // Pinned measurements are drawn without a fill, so several of them stacked
@@ -807,7 +857,7 @@ void CaliperOverlay::paintPins(QPainter &painter, const QRectF &bounds) {
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(box.adjusted(0, 0, -1, -1));
     painter.restore();
-    theme::paintLabel(painter, formatSize(pin.rect, capture_, unit_),
+    theme::paintLabel(painter, formatSize(deviceRect, capture_, unit_),
                       QPointF(box.center().x(), box.top()),
                       theme::Anchor::Below, bounds);
   }
@@ -839,11 +889,11 @@ void CaliperOverlay::addGuide(Qt::Orientation orientation) {
   if (session_.guides.contains(guide))
     return;
   session_.guides.append(guide);
-  persistGuides();
+  persistSession();
   update();
 }
 
-void CaliperOverlay::persistGuides() {
+void CaliperOverlay::persistSession() {
   QString error;
   if (!saveSession(session_, error)) {
     setStatus(error);
@@ -860,30 +910,71 @@ void CaliperOverlay::persistGuides() {
   }
 }
 
+QRect CaliperOverlay::toLayoutRect(const QRect &deviceRect) const {
+  const QRectF logical = reportedRect(deviceRect, capture_, Unit::LogicalPoints);
+  return QRect(capture_.monitor.geometry.topLeft() +
+                   QPoint(qRound(logical.left()), qRound(logical.top())),
+               QSize(qRound(logical.width()), qRound(logical.height())));
+}
+
+QRect CaliperOverlay::toDeviceRect(const QRect &layoutRect) const {
+  const QPoint local = layoutRect.topLeft() - capture_.monitor.geometry.topLeft();
+  const QPointF topLeft = capture_.toDevice(QPointF(local));
+  const QPointF size = capture_.toDevice(
+      QPointF(layoutRect.width(), layoutRect.height()));
+  return QRect(QPoint(qRound(topLeft.x()), qRound(topLeft.y())),
+               QSize(qRound(size.x()), qRound(size.y())));
+}
+
+void CaliperOverlay::nudge(QPoint step) {
+  // The held measurement takes precedence: it is the thing being worked on.
+  if (held_.valid) {
+    held_.rect.translate(step);
+    updateGaps();
+    update();
+    return;
+  }
+  // Otherwise the guide nearest the cursor moves, which is how a guide gets
+  // placed exactly rather than approximately.
+  if (session_.guides.isEmpty())
+    return;
+  const QPointF logical = capture_.toLogical(QPointF(devicePointFor(cursor_)));
+  const QPoint layoutPoint =
+      capture_.monitor.geometry.topLeft() +
+      QPoint(qRound(logical.x()), qRound(logical.y()));
+  const int index = guideNear(session_, layoutPoint, 24);
+  if (index < 0)
+    return;
+  Guide &guide = session_.guides[index];
+  guide.position += guide.orientation == Qt::Vertical ? step.x() : step.y();
+  persistSession();
+  update();
+}
+
 void CaliperOverlay::pinCurrent() {
   const SnapResult shown = displayed();
   if (!shown.valid)
     return;
-  for (const SnapResult &pin : pinned_) {
-    if (pin.rect == shown.rect)
-      return;
-  }
-  pinned_.append(shown);
+  const Measurement pin{toLayoutRect(shown.rect)};
+  if (session_.measurements.contains(pin))
+    return;
+  session_.measurements.append(pin);
+  persistSession();
   update();
 }
 
 bool CaliperOverlay::hasMarks() const {
-  return rulerValid_ || held_.valid || !pinned_.isEmpty() ||
+  return rulerValid_ || held_.valid || !session_.measurements.isEmpty() ||
          !session_.guides.isEmpty();
 }
 
 void CaliperOverlay::clearMarks() {
   rulerValid_ = false;
   held_ = {};
-  pinned_.clear();
-  if (!session_.guides.isEmpty()) {
+  if (!session_.guides.isEmpty() || !session_.measurements.isEmpty()) {
     session_.guides.clear();
-    persistGuides();
+    session_.measurements.clear();
+    persistSession();
   }
   updateGaps();
   update();
@@ -891,12 +982,12 @@ void CaliperOverlay::clearMarks() {
 
 QString CaliperOverlay::summaryText() const {
   QStringList lines;
-  for (const SnapResult &pin : pinned_)
-    lines << formatSize(pin.rect, capture_, unit_);
+  for (const Measurement &pin : session_.measurements)
+    lines << formatSize(toDeviceRect(pin.rect), capture_, unit_);
   const SnapResult shown = displayed();
   if (shown.valid) {
     const QString size = formatSize(shown.rect, capture_, unit_);
-    if (!lines.contains(size) || pinned_.isEmpty())
+    if (!lines.contains(size) || session_.measurements.isEmpty())
       lines << size;
   }
   if (rulerValid_)
@@ -964,7 +1055,18 @@ void CaliperOverlay::copySummary() {
 }
 
 void CaliperOverlay::saveAnnotated() {
-  const QImage annotated = renderAnnotated();
+  QImage annotated = renderAnnotated();
+  // What was measured is the point; the rest of the screen is context nobody
+  // asked for. A little padding keeps the marks and labels in frame.
+  const SnapResult shown = displayed();
+  if (!annotated.isNull() && shown.valid) {
+    constexpr int kPadding = 48;
+    const QRect area =
+        shown.rect.adjusted(-kPadding, -kPadding, kPadding, kPadding)
+            .intersected(QRect(QPoint(0, 0), annotated.size()));
+    if (!area.isEmpty())
+      annotated = annotated.copy(area);
+  }
   QString error;
   const QString path = saveAnnotatedImage(annotated, error);
   if (path.isEmpty()) {
@@ -1000,8 +1102,11 @@ QVector<QPair<QString, QString>> keyCardRows() {
   return {{{}, QStringLiteral("Measure")},
           {QStringLiteral("hover"), QStringLiteral("size of whatever is under the cursor")},
           {QStringLiteral("drag"), QStringLiteral("snap to the object inside")},
+          {QStringLiteral("ctrl-drag"), QStringLiteral("measure exactly as drawn, no snapping")},
           {QStringLiteral("shift-drag"), QStringLiteral("distance between two points")},
-          {QStringLiteral("space"), QStringLiteral("keep this measurement on screen")},
+          {QStringLiteral("drag inside"), QStringLiteral("carry the measurement somewhere else")},
+          {QStringLiteral("arrows"), QStringLiteral("nudge it, or the nearest guide")},
+          {QStringLiteral("space"), QStringLiteral("keep this measurement, even after quitting")},
           {{}, QStringLiteral("Show")},
           {QStringLiteral("G"), QStringLiteral("gaps around the element")},
           {QStringLiteral("X"), QStringLiteral("crosshair and coordinates")},

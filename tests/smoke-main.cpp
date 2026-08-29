@@ -95,6 +95,7 @@ int main(int argc, char **argv) {
       {"overlay pins", runOverlayPinsSmoke, 93},
       {"overlay export", runOverlayExportSmoke, 94},
       {"overlay key card", runOverlayKeyCardSmoke, 115},
+      {"overlay adjust", runOverlayAdjustSmoke, 116},
       {"overlay tolerance", runOverlayToleranceSmoke, 83},
       // Escape runs an event loop, so it goes last.
       {"overlay escape", runOverlayEscapeSmoke, 74},

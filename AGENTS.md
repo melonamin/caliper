@@ -62,8 +62,8 @@ Always run `make check` after behavioral changes, and `make e2e` after touching
 anything in the capture path. CI (`.github/workflows/build-linux.yml`) runs the
 build and smoke; it has no compositor, so it cannot run `make e2e`.
 
-Dependencies (Arch): `base-devel cmake ninja pkgconf qt6-base layer-shell-qt
-grim wl-clipboard`.
+Dependencies (Arch): `base-devel cmake ninja pkgconf qt6-base layer-shell-qt tesseract tesseract-data-eng
+grim wl-clipboard tesseract tesseract-data-eng`.
 
 `layer-shell-qt` matters at runtime, not just at link time: it ships the Qt
 plugin at `/usr/lib/qt6/plugins/wayland-shell-integration/liblayer-shell.so`.

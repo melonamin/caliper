@@ -12,7 +12,7 @@ fi
 
 omarchy-pkg-add \
   base-devel cmake ninja pkgconf qt6-base layer-shell-qt \
-  grim wl-clipboard
+  grim wl-clipboard tesseract tesseract-data-eng
 
 cmake -S "$repo_dir" -B "$build_dir" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \

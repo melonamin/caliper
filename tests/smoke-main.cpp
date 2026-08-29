@@ -10,7 +10,9 @@
 #include "live-smoke.hpp"
 #include "loupe-smoke.hpp"
 #include "measure-smoke.hpp"
+#include "recognise-smoke.hpp"
 #include "session-smoke.hpp"
+#include "settings-smoke.hpp"
 #include "tools-smoke.hpp"
 #include "overlay-smoke.hpp"
 
@@ -76,6 +78,8 @@ int main(int argc, char **argv) {
       {"session round trip", runSessionRoundTripSmoke, 99},
       {"session salvage", runSessionSalvageSmoke, 100},
       {"session file", runSessionFileSmoke, 101},
+      {"settings", runSettingsSmoke, 119},
+      {"text recognition", runRecogniseSmoke, 120},
       {"session paint", runSessionPaintSmoke, 104},
       {"guide near", runGuideNearSmoke, 105},
       {"frames", runFrameSmoke, 107},

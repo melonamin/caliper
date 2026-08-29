@@ -2,6 +2,7 @@
 #include "overlay.hpp"
 
 #include "loupe.hpp"
+#include "recognise.hpp"
 #include "control.hpp"
 #include "tools.hpp"
 #include "theme.hpp"
@@ -249,6 +250,13 @@ void CaliperOverlay::updateHover() {
   updateGaps();
 }
 
+void CaliperOverlay::applySettings(const Settings &settings) {
+  tolerance_ = settings.tolerance;
+  unit_ = settings.points ? Unit::LogicalPoints : Unit::DevicePixels;
+  loupeZoom_ = settings.loupeZoom;
+  exportPadding_ = settings.exportPadding;
+}
+
 void CaliperOverlay::setTolerance(Tolerance tolerance) {
   if (tolerance == tolerance_)
     return;
@@ -365,6 +373,10 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
   case Qt::Key_C:
     event->accept();
     copyColor(event->modifiers().testFlag(Qt::ShiftModifier));
+    return;
+  case Qt::Key_O:
+    event->accept();
+    readText();
     return;
   case Qt::Key_X:
     event->accept();
@@ -1057,6 +1069,44 @@ QString CaliperOverlay::summaryText() const {
   return lines.join(QLatin1Char('\n'));
 }
 
+void CaliperOverlay::readText() {
+  const SnapResult shown = displayed();
+  if (!shown.valid) {
+    setStatus(QStringLiteral("Measure something to read first"));
+    update();
+    return;
+  }
+  QImage pixels;
+  QPoint origin;
+  if (!pixelsCovering(shown.rect, pixels, origin)) {
+    update();
+    return;
+  }
+
+  const QImage region = pixels.copy(shown.rect.translated(-origin));
+  QString text;
+  QString error;
+  if (!recogniseText(region, text, error)) {
+    setStatus(error);
+    update();
+    return;
+  }
+  if (text.isEmpty()) {
+    setStatus(QStringLiteral("No text in that"));
+    update();
+    return;
+  }
+  if (copyTextToClipboard(text, error)) {
+    lastCopied_ = text;
+    setStatus(QStringLiteral("Copied %1 character%2 of text")
+                  .arg(text.size())
+                  .arg(text.size() == 1 ? QString() : QStringLiteral("s")));
+  } else {
+    setStatus(error);
+  }
+  update();
+}
+
 void CaliperOverlay::copySummary() {
   const QString summary = summaryText();
   if (summary.isEmpty()) {
@@ -1083,9 +1133,9 @@ void CaliperOverlay::saveAnnotated() {
   // asked for. A little padding keeps the marks and labels in frame.
   const SnapResult shown = displayed();
   if (!annotated.isNull() && shown.valid) {
-    constexpr int kPadding = 48;
+    const int padding = exportPadding_;
     const QRect area =
-        shown.rect.adjusted(-kPadding, -kPadding, kPadding, kPadding)
+        shown.rect.adjusted(-padding, -padding, padding, padding)
             .intersected(QRect(QPoint(0, 0), annotated.size()));
     if (!area.isEmpty())
       annotated = annotated.copy(area);
@@ -1142,7 +1192,8 @@ QVector<QPair<QString, QString>> keyCardRows() {
           {QStringLiteral("S"), QStringLiteral("device pixels or logical points")},
           {QStringLiteral("F"), QStringLiteral("freeze the screen, for moving content")},
           {{}, QStringLiteral("Take")},
-          {QStringLiteral("C"), QStringLiteral("copy the colour under the cursor")},
+          {QStringLiteral("C"), QStringLiteral("copy the colour, and keep it as a swatch")},
+          {QStringLiteral("O"), QStringLiteral("read the text in the measurement")},
           {QStringLiteral("enter"), QStringLiteral("copy every measurement")},
           {QStringLiteral("shift-enter"), QStringLiteral("save an annotated picture")},
           {{}, QStringLiteral("Leave")},

@@ -9,7 +9,7 @@ A [PixelSnap](https://pixelsnap.com/)-style tool, native to Wayland.
 
 ## Status
 
-v0.3.0. Covers both [PixelSnap](https://pixelsnap.com/) and
+v0.4.0. Covers both [PixelSnap](https://pixelsnap.com/) and
 [xScope](https://xscopeapp.com/), and follows their interaction models rather
 than only their feature lists — see
 [the research notes](docs/plans/2026-08-23-interaction-model.md).
@@ -107,6 +107,24 @@ Tolerance is how much colour variation still counts as one surface. `T` cycles
 four steps — off, low, medium, high. Raising it walks past shading, gradients
 and drop shadows to stop only at hard edges; lowering it catches faint
 boundaries at the cost of stopping early on textured content.
+
+### Settings
+
+Everything above has a default worth changing once. They live in
+`~/.config/caliper/settings.json`; command-line flags still win, so one bind
+can differ from the rest:
+
+```json
+{
+  "accent": "#ff375f",
+  "tolerance": "medium",
+  "points": false,
+  "loupeZoom": 11,
+  "exportPadding": 48
+}
+```
+
+Leave `accent` out to follow your Omarchy theme.
 
 ### Live, and freezing
 
@@ -257,6 +275,15 @@ stopping early on textured content.
 
 Caliper measures the focused monitor. Measuring across two displays is not
 supported.
+
+## Not doing
+
+**Measuring across displays.** Caliper measures the focused monitor. The
+persistent tools already span the layout — guides, frames and rulers all live
+in layout coordinates — but a measurement stops at the edge of its screen.
+
+**xScope's Mirror.** It mirrors iOS and Apple Watch; there is no Linux
+equivalent worth faking.
 
 ## Credits
 

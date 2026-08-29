@@ -10,6 +10,7 @@
 #include "loupe.hpp"
 #include "measure.hpp"
 #include "overlay.hpp"
+#include "settings.hpp"
 #include "persistent.hpp"
 #include "theme.hpp"
 
@@ -475,8 +476,16 @@ int main(int argc, char **argv) {
       QStringLiteral("[command]"));
   parser.process(application);
 
+  // The settings file sets the defaults; a flag on the command line wins, so
+  // one bind can differ from the rest without editing anything.
+  Settings settings;
+  QString settingsError;
+  if (!loadSettings(settings, settingsError))
+    std::fprintf(stderr, "%s\n", qPrintable(settingsError));
+
   const QColor accentOverride =
-      parser.isSet(accentOption) ? QColor(parser.value(accentOption)) : QColor();
+      parser.isSet(accentOption) ? QColor(parser.value(accentOption))
+                                 : settings.accent;
   if (parser.isSet(accentOption) && !accentOverride.isValid()) {
     std::fprintf(stderr, "--accent wants a colour like #ff375f\n");
     return 2;
@@ -484,12 +493,14 @@ int main(int argc, char **argv) {
   theme::loadOmarchyTheme(accentOverride);
 
   bool toleranceOk = false;
-  const Tolerance tolerance =
+  const Tolerance flagTolerance =
       toleranceFromName(parser.value(toleranceOption), &toleranceOk);
-  if (!toleranceOk) {
+  if (parser.isSet(toleranceOption) && !toleranceOk) {
     std::fprintf(stderr, "--tolerance wants off, low, medium or high\n");
     return 2;
   }
+  const Tolerance tolerance =
+      parser.isSet(toleranceOption) ? flagTolerance : settings.tolerance;
 
   if (parser.isSet(probeOption))
     return runProbe();
@@ -580,6 +591,7 @@ int main(int argc, char **argv) {
   application.setQuitOnLastWindowClosed(true);
 
   CaliperOverlay overlay(std::move(capture));
+  overlay.applySettings(settings);
   overlay.setTolerance(tolerance);
   QObject::connect(&overlay, &CaliperOverlay::captureReady, &overlay,
                    [](bool ok, const QString &captureError) {

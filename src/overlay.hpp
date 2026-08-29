@@ -7,6 +7,7 @@
 #include "loupe.hpp"
 #include "measure.hpp"
 #include "session.hpp"
+#include "settings.hpp"
 
 #include <QPointF>
 #include <QRectF>
@@ -98,6 +99,8 @@ public:
   [[nodiscard]] QString lastCopied() const { return lastCopied_; }
   [[nodiscard]] Tolerance tolerance() const { return tolerance_; }
   void setTolerance(Tolerance tolerance);
+  /** Adopts the saved preferences. Call before showing. */
+  void applySettings(const Settings &settings);
   [[nodiscard]] Unit unit() const { return unit_; }
   [[nodiscard]] QString status() const { return status_; }
   /** The text of the measurement on show, or empty when there is none. */
@@ -172,6 +175,8 @@ private:
   /** Whether snapping is suspended, for measuring textured content raw. */
   [[nodiscard]] bool snappingSuspended() const { return suspendSnapping_; }
   void clearMarks();
+  /** OCRs the measured region and copies what it says. */
+  void readText();
   void copySummary();
   void saveAnnotated();
   void paintDimensions(QPainter &painter, const QRectF &box,
@@ -197,6 +202,7 @@ private:
   GapResult gaps_;
   bool showLoupe_ = false;
   int loupeZoom_ = kLoupeZoom;
+  int exportPadding_ = 48;
   /** Every colour copied this session, so a palette can be gathered. */
   QVector<QColor> swatches_;
   bool showCrosshair_ = false;

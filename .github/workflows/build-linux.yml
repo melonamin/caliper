@@ -19,7 +19,7 @@ jobs:
       - name: Install build and runtime dependencies
         run: >-
           pacman -Syu --noconfirm --needed
-          base-devel cmake ninja pkgconf qt6-base layer-shell-qt tesseract tesseract-data-eng
+          base-devel cmake ninja pkgconf qt6-base layer-shell-qt tesseract tesseract-data-eng ttf-dejavu
 
       - name: Check out source
         uses: actions/checkout@v4

@@ -5,9 +5,25 @@
 
 #include <QFont>
 #include <QImage>
+#include <QColor>
 #include <QPainter>
 
 #include <cstdio>
+
+namespace {
+
+/** Whether anything was actually drawn, as opposed to left blank. */
+bool hasInk(const QImage &image) {
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      if (image.pixelColor(x, y) != QColor(Qt::white))
+        return true;
+    }
+  }
+  return false;
+}
+
+} // namespace
 
 bool runRecogniseSmoke(QString &error) {
   QString text;
@@ -39,6 +55,13 @@ bool runRecogniseSmoke(QString &error) {
     painter.setPen(Qt::black);
     painter.drawText(QRect(0, 0, 420, 120), Qt::AlignCenter,
                      QStringLiteral("Caliper"));
+  }
+  // A machine with no fonts draws nothing, and OCR would then be blamed for
+  // finding nothing. Tell the two apart before reading.
+  if (!hasInk(page)) {
+    std::fprintf(stdout, "caliper-smoke:   (no font to render with, OCR check "
+                         "limited to guards)\n");
+    return true;
   }
   if (!recogniseText(page, text, reason)) {
     error = QStringLiteral("Reading rendered text failed: %1").arg(reason);

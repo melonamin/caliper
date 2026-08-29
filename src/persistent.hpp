@@ -11,6 +11,8 @@
 #include <QVector>
 #include <QWidget>
 
+#include <cstdint>
+
 class QPainter;
 class QScreen;
 
@@ -29,6 +31,7 @@ protected:
 private:
   Session session_;
   QRect monitorGeometry_;
+  QString monitorName_;
   int highlightedGuide_ = -1;
 };
 
@@ -54,9 +57,10 @@ public:
   [[nodiscard]] bool editing() const { return editing_; }
   /** Runs a panel button's command, placing new items where they can be seen. */
   void activatePanelButton(const PanelButton &button);
-  /** Whether the panel is showing its screen-size list. */
-  [[nodiscard]] bool screensMenuOpen() const { return screensMenu_; }
-  void setScreensMenu(bool open);
+  /** Which list the panel is showing, if any. */
+  enum class PanelMenu : std::uint8_t { Tools, Screens, Grids };
+  [[nodiscard]] PanelMenu panelMenu() const { return panelMenu_; }
+  void setPanelMenu(PanelMenu menu);
 
 private:
   void rebuildSurfaces();
@@ -68,7 +72,7 @@ private:
   QVector<PersistentSurface *> surfaces_;
   QVector<QWidget *> editSurfaces_;
   QWidget *panel_ = nullptr;
-  bool screensMenu_ = false;
+  PanelMenu panelMenu_ = PanelMenu::Tools;
   ControlServer control_;
   bool editing_ = false;
 };

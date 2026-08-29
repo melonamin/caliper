@@ -80,6 +80,8 @@ int main(int argc, char **argv) {
       {"guide near", runGuideNearSmoke, 105},
       {"frames", runFrameSmoke, 107},
       {"rulers", runRulerSmoke, 108},
+      {"guide grid", runGuideGridSmoke, 117},
+      {"tool options", runToolOptionsSmoke, 118},
       {"overlay image", runOverlayImageSmoke, 109},
       {"screen templates", runScreenTemplateSmoke, 110},
       {"control panel", runControlPanelSmoke, 112},

@@ -21,6 +21,12 @@
 struct Guide {
   int position = 0;
   Qt::Orientation orientation = Qt::Horizontal;
+  /**
+   * The monitor this guide is confined to, or empty to span the layout.
+   * Named rather than indexed, so unplugging a display cannot silently move a
+   * guide onto a different one.
+   */
+  QString monitor;
 
   bool operator==(const Guide &) const = default;
 };
@@ -33,6 +39,8 @@ struct Frame {
   QRect rect;
   FrameGrid grid = FrameGrid::None;
   QString label;
+  /** Width divided by height to hold while resizing, or 0 for free. */
+  qreal aspect = 0.0;
 
   bool operator==(const Frame &) const = default;
 };
@@ -57,11 +65,16 @@ struct ScreenOutline {
   bool operator==(const ScreenOutline &) const = default;
 };
 
-/** An on-screen ruler bar. */
+/**
+ * An on-screen ruler bar. `angle` turns it about its origin, in degrees
+ * clockwise from the orientation's own axis, so a ruler can follow something
+ * that is not square to the screen.
+ */
 struct Ruler {
   QPoint at;
   int length = 600;
   Qt::Orientation orientation = Qt::Horizontal;
+  qreal angle = 0.0;
 
   bool operator==(const Ruler &) const = default;
 };

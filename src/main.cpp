@@ -299,7 +299,7 @@ bool acquireInstanceLock(QLockFile &lock) {
 bool startsTools(const QString &name) {
   return name == QStringLiteral("guide") || name == QStringLiteral("frame") ||
          name == QStringLiteral("ruler") || name == QStringLiteral("screen") ||
-         name == QStringLiteral("overlay");
+         name == QStringLiteral("overlay") || name == QStringLiteral("grid");
 }
 
 /** Sends one command to a running tools instance and prints the reply. */
@@ -340,6 +340,16 @@ QJsonObject commandFor(const QStringList &words) {
             {QStringLiteral("orientation"),
              orientation.isEmpty() ? QStringLiteral("vertical") : orientation}};
   }
+  if (name == QStringLiteral("grid")) {
+    QJsonObject command{{QStringLiteral("command"), QStringLiteral("grid")}};
+    if (!words.value(1).isEmpty())
+      command[QStringLiteral("columns")] = words.value(1).toInt();
+    if (!words.value(2).isEmpty())
+      command[QStringLiteral("gutter")] = words.value(2).toInt();
+    if (!words.value(3).isEmpty())
+      command[QStringLiteral("margin")] = words.value(3).toInt();
+    return command;
+  }
   if (name == QStringLiteral("screen")) {
     return {{QStringLiteral("command"), QStringLiteral("screen")},
             {QStringLiteral("name"),
@@ -369,15 +379,28 @@ QJsonObject commandFor(const QStringList &words) {
   }
   if (name == QStringLiteral("ruler")) {
     const QString orientation = words.value(1);
-    return {{QStringLiteral("command"), QStringLiteral("ruler")},
-            {QStringLiteral("orientation"),
-             orientation.isEmpty() ? QStringLiteral("horizontal") : orientation}};
+    QJsonObject command{
+        {QStringLiteral("command"), QStringLiteral("ruler")},
+        {QStringLiteral("orientation"),
+         orientation.isEmpty() ? QStringLiteral("horizontal") : orientation}};
+    if (!words.value(2).isEmpty())
+      command[QStringLiteral("angle")] = words.value(2).toDouble();
+    return command;
   }
   if (name == QStringLiteral("frame")) {
     QJsonObject command{{QStringLiteral("command"), QStringLiteral("frame")}};
     const QString grid = words.value(1);
     if (!grid.isEmpty())
       command[QStringLiteral("grid")] = grid;
+    // A ratio like 16:9 locks the frame's shape while it is resized.
+    const QString ratio = words.value(2);
+    if (ratio.contains(QLatin1Char(':'))) {
+      const QStringList sides = ratio.split(QLatin1Char(':'));
+      const qreal width = sides.value(0).toDouble();
+      const qreal height = sides.value(1).toDouble();
+      if (width > 0 && height > 0)
+        command[QStringLiteral("aspect")] = width / height;
+    }
     return command;
   }
   if (name == QStringLiteral("edit") || name == QStringLiteral("clear") ||
@@ -444,9 +467,9 @@ int main(int argc, char **argv) {
   parser.addPositionalArgument(
       QStringLiteral("command"),
       QStringLiteral("tools | guide [vertical|horizontal] | "
-                     "frame [thirds|golden] | ruler [horizontal|vertical] | "
+                     "frame [thirds|golden] [W:H] | ruler [horizontal|vertical] [angle] | "
                      "overlay <image|hide|opacity V|scale V|nudge DX DY> | "
-                     "screen [name|list] | "
+                     "screen [name|list] | grid [columns gutter margin] | "
                      "edit | clear | status | stop. "
                      "With none, freezes the screen to measure."),
       QStringLiteral("[command]"));

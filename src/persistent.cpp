@@ -62,6 +62,7 @@ void applyLayerSurface(QWidget *widget, QScreen *screen, const QString &scope,
 PersistentSurface::PersistentSurface(QScreen *screen, QWidget *parent)
     : QWidget(parent) {
   monitorGeometry_ = screen ? screen->geometry() : QRect();
+  monitorName_ = screen ? screen->name() : QString();
   setAttribute(Qt::WA_TranslucentBackground, true);
   setAttribute(Qt::WA_TransparentForMouseEvents, true);
   setScreen(screen);
@@ -83,7 +84,8 @@ void PersistentSurface::setHighlightedGuide(int index) {
 
 void PersistentSurface::paintEvent(QPaintEvent *) {
   QPainter painter(this);
-  paintSession(painter, session_, monitorGeometry_, highlightedGuide_);
+  paintSession(painter, session_, monitorGeometry_, highlightedGuide_,
+               monitorName_);
 }
 
 namespace {
@@ -98,6 +100,7 @@ public:
   EditSurface(QScreen *screen, PersistentOverlay *owner, bool primary)
       : owner_(owner), primary_(primary) {
     monitorGeometry_ = screen ? screen->geometry() : QRect();
+    monitorName_ = screen ? screen->name() : QString();
     setAttribute(Qt::WA_TranslucentBackground, true);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
@@ -118,7 +121,8 @@ protected:
     // A faint wash says the mode is on; without it an edit surface that
     // swallows every click looks identical to the click-through one.
     painter.fillRect(rect(), QColor(0, 0, 0, 28));
-    paintSession(painter, session_, monitorGeometry_, hovered_);
+    paintSession(painter, session_, monitorGeometry_, hovered_,
+                 monitorName_);
 
     if (!primary_)
       return;
@@ -153,9 +157,10 @@ protected:
   void mouseMoveEvent(QMouseEvent *event) override {
     const QPoint layoutPoint = event->position().toPoint() + monitorGeometry_.topLeft();
     if (frameDrag_.index >= 0 && frameDrag_.index < session_.frames.size()) {
+      const Frame &dragged = session_.frames.at(frameDrag_.index);
       session_.frames[frameDrag_.index].rect =
-          dragFrame(session_.frames.at(frameDrag_.index).rect,
-                    frameDrag_.handle, layoutPoint - lastDragPoint_);
+          dragFrame(dragged.rect, frameDrag_.handle,
+                    layoutPoint - lastDragPoint_, dragged.aspect);
       lastDragPoint_ = layoutPoint;
       owner_->setSession(session_);
       update();
@@ -281,6 +286,7 @@ private:
   bool primary_ = false;
   Session session_;
   QRect monitorGeometry_;
+  QString monitorName_;
   QPoint cursorLayout_;
   int hovered_ = -1;
   int dragging_ = -1;
@@ -327,7 +333,17 @@ public:
   }
 
   void rebuild() {
-    buttons_ = owner_->screensMenuOpen() ? screenPanelButtons() : panelButtons();
+    switch (owner_->panelMenu()) {
+    case PersistentOverlay::PanelMenu::Screens:
+      buttons_ = screenPanelButtons();
+      break;
+    case PersistentOverlay::PanelMenu::Grids:
+      buttons_ = gridPanelButtons();
+      break;
+    case PersistentOverlay::PanelMenu::Tools:
+      buttons_ = panelButtons();
+      break;
+    }
     const QSizeF size = layoutPanel(buttons_);
     setFixedSize(size.toSize());
     update();
@@ -358,8 +374,11 @@ protected:
     painter.setFont(title);
     painter.drawText(QRectF(0, 0, width(), kPanelTitleHeight),
                      Qt::AlignCenter,
-                     owner_->screensMenuOpen() ? QStringLiteral("Screen size")
-                                               : QStringLiteral("Caliper"));
+                     owner_->panelMenu() == PersistentOverlay::PanelMenu::Screens
+                         ? QStringLiteral("Screen size")
+                     : owner_->panelMenu() == PersistentOverlay::PanelMenu::Grids
+                         ? QStringLiteral("Column grid")
+                         : QStringLiteral("Caliper"));
 
     painter.setFont(theme::hintFont());
     for (int i = 0; i < buttons_.size(); ++i) {
@@ -445,21 +464,25 @@ bool PersistentOverlay::start(QString &error) {
   return true;
 }
 
-void PersistentOverlay::setScreensMenu(bool open) {
-  if (screensMenu_ == open)
+void PersistentOverlay::setPanelMenu(PanelMenu menu) {
+  if (panelMenu_ == menu)
     return;
-  screensMenu_ = open;
+  panelMenu_ = menu;
   if (panel_)
     static_cast<ControlPanel *>(panel_)->rebuild();
 }
 
 void PersistentOverlay::activatePanelButton(const PanelButton &button) {
   if (button.command == QStringLiteral("screens-menu")) {
-    setScreensMenu(true);
+    setPanelMenu(PanelMenu::Screens);
+    return;
+  }
+  if (button.command == QStringLiteral("grids-menu")) {
+    setPanelMenu(PanelMenu::Grids);
     return;
   }
   if (button.command == QStringLiteral("tools-menu")) {
-    setScreensMenu(false);
+    setPanelMenu(PanelMenu::Tools);
     return;
   }
 
@@ -469,13 +492,16 @@ void PersistentOverlay::activatePanelButton(const PanelButton &button) {
     command[QStringLiteral("orientation")] = button.argument;
   if (button.command == QStringLiteral("screen"))
     command[QStringLiteral("name")] = button.argument;
+  if (button.command == QStringLiteral("grid"))
+    command[QStringLiteral("columns")] = button.argument.toInt();
 
   // The pointer is on the panel when a button is clicked, so anything placed
   // "at the pointer" would land underneath it. Panel-added items go to the
   // middle of the screen instead, where they can be seen and then dragged.
   if (button.command != QStringLiteral("clear") &&
       button.command != QStringLiteral("quit") &&
-      button.command != QStringLiteral("edit")) {
+      button.command != QStringLiteral("edit") &&
+      button.command != QStringLiteral("grid")) {
     const QScreen *screen = QGuiApplication::primaryScreen();
     const QRect geometry = screen ? screen->geometry() : QRect(0, 0, 1920, 1080);
     // Cascade, so clicking a button twice gives two things you can tell apart
@@ -501,8 +527,9 @@ void PersistentOverlay::activatePanelButton(const PanelButton &button) {
   }
 
   static_cast<void>(handleCommand(command));
-  if (button.command == QStringLiteral("screen"))
-    setScreensMenu(false);
+  if (button.command == QStringLiteral("screen") ||
+      button.command == QStringLiteral("grid"))
+    setPanelMenu(PanelMenu::Tools);
 }
 
 void PersistentOverlay::rebuildSurfaces() {
@@ -556,6 +583,8 @@ void PersistentOverlay::setEditing(bool editing) {
 QJsonObject PersistentOverlay::handleCommand(const QJsonObject &command) {
   CommandContext context;
   context.editing = editing_;
+  if (const QScreen *screen = QGuiApplication::primaryScreen())
+    context.monitorArea = screen->geometry();
   QString cursorError;
   context.cursorKnown = probeCursorPosition(context.cursor, cursorError);
 

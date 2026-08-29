@@ -75,9 +75,12 @@ void Session::clear() {
 QJsonObject Session::toJson() const {
   QJsonArray guideArray;
   for (const Guide &guide : guides) {
-    guideArray.append(QJsonObject{
+    QJsonObject entry{
         {QStringLiteral("position"), guide.position},
-        {QStringLiteral("orientation"), orientationName(guide.orientation)}});
+        {QStringLiteral("orientation"), orientationName(guide.orientation)}};
+    if (!guide.monitor.isEmpty())
+      entry[QStringLiteral("monitor")] = guide.monitor;
+    guideArray.append(entry);
   }
 
   QJsonArray measurementArray;
@@ -90,6 +93,8 @@ QJsonObject Session::toJson() const {
     object[QStringLiteral("grid")] = gridName(frame.grid);
     if (!frame.label.isEmpty())
       object[QStringLiteral("label")] = frame.label;
+    if (frame.aspect > 0.0)
+      object[QStringLiteral("aspect")] = frame.aspect;
     frameArray.append(object);
   }
 
@@ -99,7 +104,8 @@ QJsonObject Session::toJson() const {
         {QStringLiteral("x"), ruler.at.x()},
         {QStringLiteral("y"), ruler.at.y()},
         {QStringLiteral("length"), ruler.length},
-        {QStringLiteral("orientation"), orientationName(ruler.orientation)}});
+        {QStringLiteral("orientation"), orientationName(ruler.orientation)},
+        {QStringLiteral("angle"), ruler.angle}});
   }
 
   QJsonArray screenArray;
@@ -142,7 +148,8 @@ Session Session::fromJson(const QJsonObject &object) {
     session.guides.append(
         Guide{entry.value(QStringLiteral("position")).toInt(),
               orientationFrom(
-                  entry.value(QStringLiteral("orientation")).toString())});
+                  entry.value(QStringLiteral("orientation")).toString()),
+              entry.value(QStringLiteral("monitor")).toString()});
   }
 
   const QJsonArray measurementArray =
@@ -167,9 +174,11 @@ Session Session::fromJson(const QJsonObject &object) {
     // A frame with no area would be invisible and undeletable by dragging.
     if (!rectFromJson(entry, rect))
       continue;
+    const qreal aspect = entry.value(QStringLiteral("aspect")).toDouble(0.0);
     session.frames.append(
         Frame{rect, gridFrom(entry.value(QStringLiteral("grid")).toString()),
-              entry.value(QStringLiteral("label")).toString()});
+              entry.value(QStringLiteral("label")).toString(),
+              aspect > 0.0 ? aspect : 0.0});
   }
 
   const QJsonArray rulerArray = object.value(QStringLiteral("rulers")).toArray();
@@ -185,7 +194,8 @@ Session Session::fromJson(const QJsonObject &object) {
                      entry.value(QStringLiteral("y")).toInt()),
               length,
               orientationFrom(
-                  entry.value(QStringLiteral("orientation")).toString())});
+                  entry.value(QStringLiteral("orientation")).toString()),
+              entry.value(QStringLiteral("angle")).toDouble(0.0)});
   }
 
   const QJsonArray screenArray =

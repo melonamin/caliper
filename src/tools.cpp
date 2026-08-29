@@ -60,7 +60,8 @@ FrameHit frameHitTest(const Session &session, const QPoint &layoutPoint,
   return {};
 }
 
-QRect dragFrame(const QRect &frame, FrameHandle handle, const QPoint &delta) {
+QRect dragFrame(const QRect &frame, FrameHandle handle, const QPoint &delta,
+                qreal aspect) {
   // Small enough to be fiddly, large enough to still have grabbable corners.
   constexpr int kMinimumSide = 16;
   QRect moved = frame;
@@ -86,6 +87,19 @@ QRect dragFrame(const QRect &frame, FrameHandle handle, const QPoint &delta) {
   // A drag past the opposite edge would otherwise invert the rect, which then
   // fails every contains() test and can never be grabbed again.
   moved = moved.normalized();
+
+  if (aspect > 0.0) {
+    // The width the drag asked for is kept and the height follows, since the
+    // pointer moves further horizontally on most screens. The corner being
+    // dragged stays put; its opposite is what moves.
+    const int height = qMax(1, qRound(moved.width() / aspect));
+    const bool anchorTop = handle == FrameHandle::BottomLeft ||
+                           handle == FrameHandle::BottomRight;
+    if (anchorTop)
+      moved.setHeight(height);
+    else
+      moved.setTop(moved.bottom() - height + 1);
+  }
   if (moved.width() < kMinimumSide)
     moved.setWidth(kMinimumSide);
   if (moved.height() < kMinimumSide)
@@ -113,10 +127,23 @@ QVector<PanelButton> panelButtons() {
           {QStringLiteral("Frame"), QStringLiteral("frame"), {}, {}},
           {QStringLiteral("Ruler"), QStringLiteral("ruler"),
            QStringLiteral("horizontal"), {}},
+          {QStringLiteral("Column grid…"), QStringLiteral("grids-menu"), {}, {}},
           {QStringLiteral("Screen size…"), QStringLiteral("screens-menu"), {}, {}},
           {QStringLiteral("Move things"), QStringLiteral("edit"), {}, {}},
           {QStringLiteral("Clear all"), QStringLiteral("clear"), {}, {}},
           {QStringLiteral("Close"), QStringLiteral("quit"), {}, {}}};
+}
+
+QVector<PanelButton> gridPanelButtons() {
+  QVector<PanelButton> buttons;
+  // The counts layouts are actually built on. A free number belongs on the
+  // command line, not on eight more buttons.
+  for (const int columns : {4, 6, 8, 12, 16}) {
+    buttons.append({QStringLiteral("%1 columns").arg(columns),
+                    QStringLiteral("grid"), QString::number(columns), {}});
+  }
+  buttons.append({QStringLiteral("Back"), QStringLiteral("tools-menu"), {}, {}});
+  return buttons;
 }
 
 QVector<PanelButton> screenPanelButtons() {
@@ -158,6 +185,37 @@ int panelButtonAt(const QVector<PanelButton> &buttons, const QPointF &local) {
       return i;
   }
   return -1;
+}
+
+bool guideOnMonitor(const Guide &guide, const QString &monitor) {
+  // An unconfined guide belongs everywhere, which is the default and what
+  // makes a guide useful across a multi-head layout.
+  return guide.monitor.isEmpty() || guide.monitor == monitor;
+}
+
+QVector<Guide> guidesForGrid(const GuideGrid &grid) {
+  if (grid.columns <= 0 || grid.length <= 0)
+    return {};
+
+  const int usable = grid.length - grid.margin * 2;
+  if (usable <= 0)
+    return {};
+  // n columns have n-1 gutters between them; the leftover divides evenly.
+  const int gutters = (grid.columns - 1) * grid.gutter;
+  if (gutters >= usable)
+    return {};
+  const qreal columnWidth =
+      static_cast<qreal>(usable - gutters) / grid.columns;
+
+  QVector<Guide> guides;
+  const qreal origin = grid.start + grid.margin;
+  for (int column = 0; column < grid.columns; ++column) {
+    const qreal leading = origin + column * (columnWidth + grid.gutter);
+    const qreal trailing = leading + columnWidth;
+    guides.append(Guide{qRound(leading), grid.orientation});
+    guides.append(Guide{qRound(trailing), grid.orientation});
+  }
+  return guides;
 }
 
 QVector<ScreenTemplate> screenTemplates() {
@@ -208,7 +266,8 @@ int rulerTickHeight(int offset, int barThickness) {
 bool rulerTickLabelled(int offset) { return offset % 100 == 0; }
 
 void paintSession(QPainter &painter, const Session &session,
-                  const QRect &monitorGeometry, int highlightedGuide) {
+                  const QRect &monitorGeometry, int highlightedGuide,
+                  const QString &monitorName) {
   painter.save();
   painter.setRenderHint(QPainter::Antialiasing, false);
 
@@ -256,6 +315,14 @@ void paintSession(QPainter &painter, const Session &session,
     if (!bar.intersects(QRect(QPoint(0, 0), monitorGeometry.size())))
       continue;
 
+    painter.save();
+    if (ruler.angle != 0.0) {
+      // Turned about its own origin, so the end held in place is the one the
+      // ruler was laid from.
+      painter.translate(bar.topLeft());
+      painter.rotate(ruler.angle);
+      painter.translate(-bar.topLeft());
+    }
     painter.setPen(Qt::NoPen);
     painter.setBrush(theme::labelBackground());
     painter.drawRect(bar);
@@ -282,6 +349,7 @@ void paintSession(QPainter &painter, const Session &session,
                         theme::Anchor::Centered,
                         QRectF(QPointF(), QSizeF(monitorGeometry.size())));
     }
+    painter.restore();
   }
 
   for (int i = 0; i < session.frames.size(); ++i) {
@@ -322,6 +390,8 @@ void paintSession(QPainter &painter, const Session &session,
 
   for (int i = 0; i < session.guides.size(); ++i) {
     const Guide &guide = session.guides.at(i);
+    if (!guideOnMonitor(guide, monitorName))
+      continue;
     const bool highlighted = i == highlightedGuide;
     painter.setPen(QPen(highlighted ? theme::accent() : theme::labelMuted(),
                         highlighted ? 2.0 : 1.0,
@@ -378,7 +448,8 @@ CommandOutcome applySessionCommand(const Session &session,
       return fail(QStringLiteral("could not find the pointer"));
     }
 
-    const Guide guide{position, orientation};
+    const Guide guide{position, orientation,
+                      command.value(QStringLiteral("monitor")).toString()};
     if (!outcome.session.guides.contains(guide)) {
       outcome.session.guides.append(guide);
       outcome.sessionChanged = true;
@@ -419,6 +490,8 @@ CommandOutcome applySessionCommand(const Session &session,
         return fail(QStringLiteral("grid must be thirds, golden or none"));
     }
     frame.label = command.value(QStringLiteral("label")).toString();
+    const qreal aspect = command.value(QStringLiteral("aspect")).toDouble(0.0);
+    frame.aspect = aspect > 0.0 ? aspect : 0.0;
 
     outcome.session.frames.append(frame);
     outcome.sessionChanged = true;
@@ -452,6 +525,7 @@ CommandOutcome applySessionCommand(const Session &session,
     if (length <= 0)
       return fail(QStringLiteral("a ruler needs a positive length"));
     ruler.length = length;
+    ruler.angle = command.value(QStringLiteral("angle")).toDouble(0.0);
 
     outcome.session.rulers.append(ruler);
     outcome.sessionChanged = true;
@@ -563,6 +637,49 @@ CommandOutcome applySessionCommand(const Session &session,
     outcome.reloaded = true;
     outcome.reply = {{QStringLiteral("ok"), true},
                      {QStringLiteral("guides"), reloaded.guides.size()}};
+    return outcome;
+  }
+
+  if (name == QStringLiteral("grid")) {
+    GuideGrid grid;
+    grid.columns = command.value(QStringLiteral("columns")).toInt(12);
+    grid.gutter = command.value(QStringLiteral("gutter")).toInt(24);
+    grid.margin = command.value(QStringLiteral("margin")).toInt(0);
+    grid.orientation =
+        command.value(QStringLiteral("orientation")).toString() ==
+                QStringLiteral("horizontal")
+            ? Qt::Horizontal
+            : Qt::Vertical;
+    // Unstated, a grid divides the display it is laid on.
+    const bool horizontal = grid.orientation == Qt::Horizontal;
+    const int screenStart =
+        horizontal ? context.monitorArea.top() : context.monitorArea.left();
+    const int screenLength =
+        horizontal ? context.monitorArea.height() : context.monitorArea.width();
+    grid.start = command.value(QStringLiteral("start")).toInt(screenStart);
+    grid.length = command.value(QStringLiteral("length")).toInt(screenLength);
+    if (grid.columns <= 0)
+      return fail(QStringLiteral("a grid needs at least one column"));
+    if (grid.length <= 0)
+      return fail(QStringLiteral("a grid needs the span it divides"));
+
+    const QVector<Guide> laid = guidesForGrid(grid);
+    if (laid.isEmpty())
+      return fail(QStringLiteral("those columns and gutters do not fit"));
+
+    // A grid replaces the guides on its own axis: laying a second one over the
+    // first would leave a thicket nobody can read.
+    QVector<Guide> kept;
+    for (const Guide &guide : outcome.session.guides) {
+      if (guide.orientation != grid.orientation)
+        kept.append(guide);
+    }
+    kept.append(laid);
+    outcome.session.guides = kept;
+    outcome.sessionChanged = true;
+    outcome.reply = {{QStringLiteral("ok"), true},
+                     {QStringLiteral("guides"), outcome.session.guides.size()},
+                     {QStringLiteral("columns"), grid.columns}};
     return outcome;
   }
 

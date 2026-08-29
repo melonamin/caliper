@@ -6,6 +6,7 @@
 #include <QPoint>
 #include <QRectF>
 #include <QString>
+#include <QVector>
 
 #include <cstdint>
 
@@ -13,7 +14,15 @@ class QPainter;
 
 /** Side of the loupe in logical pixels. */
 inline constexpr qreal kLoupeSize = 132.0;
-/** Logical pixels each frame pixel is blown up to. */
+
+/**
+ * Magnification steps. Low shows enough context to find an edge; high shows
+ * few enough pixels to count them.
+ */
+[[nodiscard]] QVector<int> loupeZoomSteps();
+/** The next magnification when cycling, wrapping round. */
+[[nodiscard]] int nextLoupeZoom(int zoom);
+/** The starting magnification. */
 inline constexpr int kLoupeZoom = 11;
 
 /**

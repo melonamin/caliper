@@ -24,5 +24,11 @@
 /** Checks the control panel's layout, hit-testing and button wiring. */
 [[nodiscard]] bool runControlPanelSmoke(QString &error);
 
+/** Checks a column grid divides its span exactly. */
+[[nodiscard]] bool runGuideGridSmoke(QString &error);
+
+/** Checks aspect lock, monitor confinement, ruler angle and loupe zoom. */
+[[nodiscard]] bool runToolOptionsSmoke(QString &error);
+
 /** Checks every control command's effect and reply. */
 [[nodiscard]] bool runSessionCommandSmoke(QString &error);

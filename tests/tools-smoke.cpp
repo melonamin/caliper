@@ -2,6 +2,7 @@
 #include "tools-smoke.hpp"
 
 #include "theme.hpp"
+#include "loupe.hpp"
 #include "tools.hpp"
 
 #include <QImage>
@@ -12,6 +13,7 @@
 #include <QTemporaryDir>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 
 namespace {
@@ -648,8 +650,7 @@ bool runControlPanelSmoke(QString &error) {
       error = QStringLiteral("A panel button has no label");
       return false;
     }
-    if (button.command == QStringLiteral("screens-menu") ||
-        button.command == QStringLiteral("tools-menu"))
+    if (button.command.endsWith(QStringLiteral("-menu")))
       continue;
     QJsonObject command{{QStringLiteral("command"), button.command}};
     if (!button.argument.isEmpty()) {
@@ -755,6 +756,20 @@ bool runControlPanelSmoke(QString &error) {
     return false;
   }
 
+  // Every list the panel can show must lay out and hit-test, and offer a way
+  // back, or a button would strand whoever pressed it.
+  for (QVector<PanelButton> menu : {screenPanelButtons(), gridPanelButtons()}) {
+    if (menu.isEmpty() || menu.last().command != QStringLiteral("tools-menu")) {
+      error = QStringLiteral("A panel list has no way back");
+      return false;
+    }
+    layoutPanel(menu);
+    if (panelButtonAt(menu, menu.at(0).rect.center()) != 0) {
+      error = QStringLiteral("A panel list does not hit-test");
+      return false;
+    }
+  }
+
   bool opensScreens = false;
   for (const PanelButton &button : panelButtons()) {
     if (button.command == QStringLiteral("screens-menu"))
@@ -762,6 +777,241 @@ bool runControlPanelSmoke(QString &error) {
   }
   if (!opensScreens) {
     error = QStringLiteral("Nothing on the panel opens the screen list");
+    return false;
+  }
+  return true;
+}
+
+bool runGuideGridSmoke(QString &error) {
+  GuideGrid grid;
+  grid.start = 0;
+  grid.length = 2560;
+  grid.columns = 12;
+  grid.gutter = 24;
+  grid.margin = 40;
+
+  const QVector<Guide> guides = guidesForGrid(grid);
+  // Two guides per column: its leading and trailing edge. One per column
+  // would show where columns start but never how wide the gutter is.
+  if (guides.size() != 24) {
+    error = QStringLiteral("A 12 column grid produced %1 guides, expected 24")
+                .arg(guides.size());
+    return false;
+  }
+
+  QVector<int> positions;
+  for (const Guide &guide : guides) {
+    if (guide.orientation != Qt::Vertical) {
+      error = QStringLiteral("A vertical grid produced a horizontal guide");
+      return false;
+    }
+    positions.append(guide.position);
+  }
+  std::sort(positions.begin(), positions.end());
+
+  // The grid must sit inside its margins, to the pixel.
+  if (positions.first() != 40 || positions.last() != 2520) {
+    error = QStringLiteral("The grid spans %1 to %2, expected 40 to 2520")
+                .arg(positions.first())
+                .arg(positions.last());
+    return false;
+  }
+
+  // Every gutter is the one that was asked for. A grid that is a pixel out is
+  // worse than no grid, and rounding is where that happens.
+  for (int i = 1; i + 1 < positions.size(); i += 2) {
+    const int gutter = positions.at(i + 1) - positions.at(i);
+    if (gutter != grid.gutter) {
+      error = QStringLiteral("Gutter %1 is %2px, expected %3")
+                  .arg(i / 2 + 1)
+                  .arg(gutter)
+                  .arg(grid.gutter);
+      return false;
+    }
+  }
+
+  // Columns divide an uneven remainder, so they may differ by a pixel — but
+  // never by more, which is what an accumulating rounding error looks like.
+  int narrowest = INT_MAX;
+  int widest = 0;
+  for (int i = 0; i + 1 < positions.size(); i += 2) {
+    const int width = positions.at(i + 1) - positions.at(i);
+    narrowest = std::min(narrowest, width);
+    widest = std::max(widest, width);
+  }
+  if (widest - narrowest > 1) {
+    error = QStringLiteral("Columns range from %1 to %2px wide")
+                .arg(narrowest)
+                .arg(widest);
+    return false;
+  }
+
+  // A horizontal grid lays guides on the other axis.
+  GuideGrid rows = grid;
+  rows.orientation = Qt::Horizontal;
+  rows.columns = 3;
+  const QVector<Guide> rowGuides = guidesForGrid(rows);
+  if (rowGuides.isEmpty() ||
+      rowGuides.at(0).orientation != Qt::Horizontal) {
+    error = QStringLiteral("A horizontal grid did not lay horizontal guides");
+    return false;
+  }
+
+  // Asking for the impossible must produce nothing rather than a tangle:
+  // gutters wider than the space they divide, or no columns at all.
+  GuideGrid tooTight = grid;
+  tooTight.gutter = 500;
+  if (!guidesForGrid(tooTight).isEmpty()) {
+    error = QStringLiteral("Gutters wider than the span produced a grid");
+    return false;
+  }
+  GuideGrid none = grid;
+  none.columns = 0;
+  if (!guidesForGrid(none).isEmpty()) {
+    error = QStringLiteral("A grid with no columns produced guides");
+    return false;
+  }
+  GuideGrid swallowed = grid;
+  swallowed.margin = 2000;
+  if (!guidesForGrid(swallowed).isEmpty()) {
+    error = QStringLiteral("Margins larger than the span produced a grid");
+    return false;
+  }
+
+  // A second grid replaces the first on its own axis, but leaves the other
+  // axis alone: two grids stacked would be an unreadable thicket.
+  CommandContext context;
+  context.monitorArea = QRect(0, 0, 2560, 1440);
+  Session existing;
+  existing.guides = {Guide{700, Qt::Horizontal}};
+  const CommandOutcome first = applySessionCommand(
+      existing, QJsonObject{{QStringLiteral("command"), QStringLiteral("grid")},
+                            {QStringLiteral("columns"), 4}},
+      context);
+  const CommandOutcome second = applySessionCommand(
+      first.session,
+      QJsonObject{{QStringLiteral("command"), QStringLiteral("grid")},
+                  {QStringLiteral("columns"), 6}},
+      context);
+  int verticals = 0;
+  int horizontals = 0;
+  for (const Guide &guide : second.session.guides) {
+    if (guide.orientation == Qt::Vertical)
+      ++verticals;
+    else
+      ++horizontals;
+  }
+  if (verticals != 12) {
+    error = QStringLiteral("A second grid left %1 vertical guides, expected "
+                           "just its own 12")
+                .arg(verticals);
+    return false;
+  }
+  if (horizontals != 1) {
+    error = QStringLiteral("A vertical grid disturbed the horizontal guides");
+    return false;
+  }
+  return true;
+}
+
+bool runToolOptionsSmoke(QString &error) {
+  // A locked frame keeps its shape however a corner is dragged.
+  const QRect wide(100, 100, 320, 180);   // 16:9
+  const qreal aspect = 16.0 / 9.0;
+  for (const FrameHandle handle :
+       {FrameHandle::TopLeft, FrameHandle::TopRight, FrameHandle::BottomLeft,
+        FrameHandle::BottomRight}) {
+    const QRect dragged = dragFrame(wide, handle, QPoint(160, 10), aspect);
+    const qreal got = static_cast<qreal>(dragged.width()) / dragged.height();
+    if (std::abs(got - aspect) > 0.05) {
+      error = QStringLiteral("A locked frame came out %1x%2 (%3), expected 16:9")
+                  .arg(dragged.width())
+                  .arg(dragged.height())
+                  .arg(got);
+      return false;
+    }
+  }
+  // Without a lock the drag is free, or the option would mean nothing.
+  const QRect free = dragFrame(wide, FrameHandle::BottomRight, QPoint(160, 10));
+  if (std::abs(static_cast<qreal>(free.width()) / free.height() - aspect) < 0.05) {
+    error = QStringLiteral("An unlocked frame held its aspect anyway");
+    return false;
+  }
+
+  // A confined guide draws on its own monitor and nowhere else; an unconfined
+  // one draws everywhere, which is the default.
+  const Guide confined{300, Qt::Vertical, QStringLiteral("DP-1")};
+  const Guide roaming{300, Qt::Vertical, {}};
+  if (!guideOnMonitor(confined, QStringLiteral("DP-1")) ||
+      guideOnMonitor(confined, QStringLiteral("DP-2"))) {
+    error = QStringLiteral("A confined guide is on the wrong monitors");
+    return false;
+  }
+  if (!guideOnMonitor(roaming, QStringLiteral("DP-1")) ||
+      !guideOnMonitor(roaming, QStringLiteral("DP-2"))) {
+    error = QStringLiteral("An unconfined guide did not span the layout");
+    return false;
+  }
+
+  Session confinedSession;
+  confinedSession.guides = {Guide{300, Qt::Vertical, QStringLiteral("OTHER")}};
+  QImage image(kLeftMonitor.size(), QImage::Format_RGB32);
+  image.fill(Qt::black);
+  {
+    QPainter painter(&image);
+    paintSession(painter, confinedSession, kLeftMonitor, -1,
+                 QStringLiteral("THIS"));
+  }
+  if (columnDrawn(image, 300)) {
+    error = QStringLiteral("A guide confined to another monitor was drawn here");
+    return false;
+  }
+
+  // Loupe magnification cycles through every step and returns.
+  const QVector<int> zooms = loupeZoomSteps();
+  if (zooms.size() < 3) {
+    error = QStringLiteral("Only %1 magnifications offered").arg(zooms.size());
+    return false;
+  }
+  int zoom = zooms.first();
+  QVector<int> seen;
+  for (int i = 0; i < zooms.size(); ++i) {
+    zoom = nextLoupeZoom(zoom);
+    seen.append(zoom);
+  }
+  if (zoom != zooms.first()) {
+    error = QStringLiteral("Cycling magnification ended at %1, not back at %2")
+                .arg(zoom)
+                .arg(zooms.first());
+    return false;
+  }
+  for (const int step : zooms) {
+    if (!seen.contains(step)) {
+      error = QStringLiteral("Cycling skipped magnification %1").arg(step);
+      return false;
+    }
+  }
+  // An unknown magnification must land somewhere sensible rather than stick.
+  if (!zooms.contains(nextLoupeZoom(999))) {
+    error = QStringLiteral("An unknown magnification did not recover");
+    return false;
+  }
+
+  // A turned ruler paints somewhere a square one would not.
+  Session straight;
+  straight.rulers = {Ruler{QPoint(200, 200), 400, Qt::Horizontal, 0.0}};
+  Session turned = straight;
+  turned.rulers[0].angle = 45.0;
+  const auto render = [](const Session &session) {
+    QImage out(kLeftMonitor.size(), QImage::Format_RGB32);
+    out.fill(Qt::black);
+    QPainter painter(&out);
+    paintSession(painter, session, kLeftMonitor);
+    painter.end();
+    return out;
+  };
+  if (render(straight) == render(turned)) {
+    error = QStringLiteral("Turning a ruler changed nothing on screen");
     return false;
   }
   return true;

@@ -27,7 +27,8 @@ class QPainter;
  * covers, and painting happens in coordinates local to it.
  */
 void paintSession(QPainter &painter, const Session &session,
-                  const QRect &monitorGeometry, int highlightedGuide = -1);
+                  const QRect &monitorGeometry, int highlightedGuide = -1,
+                  const QString &monitorName = {});
 
 /**
  * Finds the guide nearest a layout point, within `radius`, or -1. Used both
@@ -61,9 +62,16 @@ struct FrameHit {
                                     const QPoint &layoutPoint,
                                     int handleRadius);
 
-/** Moves or resizes a frame by a handle, keeping it a sane size. */
+/**
+ * Moves or resizes a frame by a handle, keeping it a sane size. A non-zero
+ * `aspect` (width over height) is held while resizing, so a frame can stand in
+ * for something with a fixed shape.
+ */
 [[nodiscard]] QRect dragFrame(const QRect &frame, FrameHandle handle,
-                              const QPoint &delta);
+                              const QPoint &delta, qreal aspect = 0.0);
+
+/** Whether a guide belongs on a given monitor. */
+[[nodiscard]] bool guideOnMonitor(const Guide &guide, const QString &monitor);
 
 /** The fractions along an axis where a grid draws its lines. */
 [[nodiscard]] QVector<qreal> gridFractions(FrameGrid grid);
@@ -122,6 +130,9 @@ struct PanelButton {
 /** The panel's buttons, in the order they are shown. */
 [[nodiscard]] QVector<PanelButton> panelButtons();
 
+/** Common column counts as panel buttons, plus a way back. */
+[[nodiscard]] QVector<PanelButton> gridPanelButtons();
+
 /** The screen templates as panel buttons, plus a way back. */
 [[nodiscard]] QVector<PanelButton> screenPanelButtons();
 
@@ -146,6 +157,26 @@ QSizeF layoutPanel(QVector<PanelButton> &buttons, qreal width = kPanelWidth);
 [[nodiscard]] int panelButtonAt(const QVector<PanelButton> &buttons,
                                 const QPointF &local);
 
+/** A column grid to lay down as guides. */
+struct GuideGrid {
+  /** The span the grid divides, in layout coordinates. */
+  int start = 0;
+  int length = 0;
+  int columns = 12;
+  int gutter = 24;
+  int margin = 0;
+  Qt::Orientation orientation = Qt::Vertical;
+};
+
+/**
+ * The guide positions a column grid comes to. Two guides per column — its
+ * leading and trailing edge — which is what makes a gutter visible.
+ *
+ * Pure, because the arithmetic is the whole feature: a grid that is a pixel
+ * out is worse than no grid.
+ */
+[[nodiscard]] QVector<Guide> guidesForGrid(const GuideGrid &grid);
+
 /** What the caller knows when a command arrives. */
 struct CommandContext {
   /** Pointer position in layout coordinates. */
@@ -153,6 +184,12 @@ struct CommandContext {
   /** False when the pointer could not be located, which some commands need. */
   bool cursorKnown = true;
   bool editing = false;
+  /**
+   * The display a command lands on, in layout coordinates. A grid divides the
+   * screen unless told otherwise, and only the running instance knows how big
+   * that is.
+   */
+  QRect monitorArea;
 };
 
 /** What a command asks the caller to do, alongside the reply to send back. */

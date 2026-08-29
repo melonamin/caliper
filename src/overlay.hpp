@@ -69,6 +69,9 @@ public:
   /** The frame colour under the cursor. */
   [[nodiscard]] QColor currentColor() const;
   [[nodiscard]] bool loupeShown() const { return showLoupe_; }
+  [[nodiscard]] int loupeZoom() const { return loupeZoom_; }
+  /** Colours collected with C, newest last. */
+  [[nodiscard]] QVector<QColor> swatches() const { return swatches_; }
   [[nodiscard]] bool crosshairShown() const { return showCrosshair_; }
   [[nodiscard]] bool keysShown() const { return showKeys_; }
   [[nodiscard]] ColorVision colorVision() const { return colorVision_; }
@@ -193,6 +196,9 @@ private:
   bool showGaps_ = false;
   GapResult gaps_;
   bool showLoupe_ = false;
+  int loupeZoom_ = kLoupeZoom;
+  /** Every colour copied this session, so a palette can be gathered. */
+  QVector<QColor> swatches_;
   bool showCrosshair_ = false;
   bool showKeys_ = false;
   /** Ctrl measures raw: some content has no edges worth snapping to. */

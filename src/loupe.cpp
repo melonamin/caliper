@@ -17,6 +17,14 @@ constexpr int kGridMinimumCell = 4;
 const QColor kOffFrame = QColor(0x1a, 0x1b, 0x20);
 } // namespace
 
+QVector<int> loupeZoomSteps() { return {6, 11, 18, 28}; }
+
+int nextLoupeZoom(int zoom) {
+  const QVector<int> steps = loupeZoomSteps();
+  const qsizetype at = steps.indexOf(zoom);
+  return at < 0 ? steps.first() : steps.at((at + 1) % steps.size());
+}
+
 QString colorVisionName(ColorVision vision) {
   switch (vision) {
   case ColorVision::Protanopia:

@@ -85,7 +85,7 @@ frame at full capture resolution.
 | `space` | Keep the current measurement on screen alongside the others |
 | `V` / `H` | Drop a vertical / horizontal guide, snapped to the nearest edge |
 | `X` | Crosshair through the cursor, with its coordinates |
-| `Z` / `shift-Z` | Magnifier; cycle colour-vision simulation |
+| `Z` / `ctrl-Z` / `shift-Z` | Magnifier; magnification; colour-vision simulation |
 | `C` / `shift-C` | Copy the colour as hex / as `rgb(r, g, b)` |
 | `enter` | Copy every measurement on screen as text |
 | `shift-enter` | Save the annotated frame to `~/Pictures/Screenshots` |
@@ -161,6 +161,7 @@ move it out of the way.
 │  Horizontal guide    │
 │  Frame               │
 │  Ruler               │
+│  Column grid…        │  → 4, 6, 8, 12, 16
 │  Screen size…        │  → opens the device list
 │  Move things         │  → edit mode: drag, resize, delete
 │  Clear all           │
@@ -194,6 +195,9 @@ caliper frame thirds       # ...with a rule-of-thirds grid
 caliper frame golden       # ...or the golden section
 caliper ruler horizontal   # a ruler bar with ticks, from the pointer
 caliper ruler vertical
+caliper ruler horizontal 30  # ...at 30 degrees
+caliper grid 12 24 40        # 12 columns, 24px gutters, 40px margins
+caliper frame thirds 16:9    # ...with its shape locked while you resize
 caliper overlay shot.png   # lay a mockup over the screen to compare against
 caliper overlay opacity 0.3
 caliper overlay nudge -1 0 # move it a pixel at a time

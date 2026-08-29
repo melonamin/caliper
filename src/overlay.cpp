@@ -175,7 +175,12 @@ void CaliperOverlay::copyColor(bool asRgb) {
   QString error;
   if (copyTextToClipboard(text, error)) {
     lastCopied_ = text;
-    setStatus(QStringLiteral("Copied %1").arg(text));
+    // Kept, so a palette can be gathered rather than one colour at a time.
+    if (!swatches_.contains(color))
+      swatches_.append(color);
+    setStatus(QStringLiteral("Copied %1  ·  %2 kept")
+                  .arg(text)
+                  .arg(swatches_.size()));
   } else {
     setStatus(error);
   }
@@ -342,7 +347,11 @@ void CaliperOverlay::keyPressEvent(QKeyEvent *event) {
     return;
   case Qt::Key_Z:
     event->accept();
-    if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+    if (event->modifiers().testFlag(Qt::ControlModifier)) {
+      // Magnification only means anything with the loupe up.
+      loupeZoom_ = nextLoupeZoom(loupeZoom_);
+      showLoupe_ = true;
+    } else if (event->modifiers().testFlag(Qt::ShiftModifier)) {
       // Cycling only means anything while the loupe is up, so turn it on
       // rather than change a setting the user cannot see. V is already a
       // vertical guide, so this sits with the loupe it belongs to.
@@ -742,7 +751,7 @@ void CaliperOverlay::paintLoupePanel(QPainter &painter) {
     return;
   const QRectF bounds(rect());
   const QRectF target = loupePlacement(cursor_, bounds, kLoupeSize);
-  paintLoupe(painter, pixels, local, target, kLoupeZoom, colorVision_);
+  paintLoupe(painter, pixels, local, target, loupeZoom_, colorVision_);
 
   const QColor color = currentColor();
   if (!color.isValid())
@@ -763,6 +772,17 @@ void CaliperOverlay::paintLoupePanel(QPainter &painter) {
   painter.setBrush(color);
   painter.setPen(QPen(theme::labelMuted(), 1.0));
   painter.drawRect(QRectF(chip.left() - 18.0, chip.center().y() - 6.0, 12.0, 12.0));
+
+  // The colours kept so far, newest first, so a palette can be built up
+  // without leaving the overlay to check what was copied.
+  qreal x = target.left();
+  const qreal y = chip.bottom() + 8.0;
+  for (int i = static_cast<int>(swatches_.size()) - 1;
+       i >= 0 && x < target.right() - 10.0; --i) {
+    painter.setBrush(swatches_.at(i));
+    painter.drawRect(QRectF(x, y, 12.0, 12.0));
+    x += 15.0;
+  }
   painter.restore();
 }
 
@@ -882,10 +902,13 @@ void CaliperOverlay::addGuide(Qt::Orientation orientation) {
   const QPoint layoutPoint =
       capture_.monitor.geometry.topLeft() +
       QPoint(qRound(logical.x()), qRound(logical.y()));
+  // Unconfined: a guide dropped while measuring should behave like every
+  // other guide and run across the layout.
   const Guide guide{orientation == Qt::Horizontal ? layoutPoint.x()
                                                   : layoutPoint.y(),
                     orientation == Qt::Horizontal ? Qt::Vertical
-                                                  : Qt::Horizontal};
+                                                  : Qt::Horizontal,
+                    QString()};
   if (session_.guides.contains(guide))
     return;
   session_.guides.append(guide);
@@ -1111,6 +1134,7 @@ QVector<QPair<QString, QString>> keyCardRows() {
           {QStringLiteral("G"), QStringLiteral("gaps around the element")},
           {QStringLiteral("X"), QStringLiteral("crosshair and coordinates")},
           {QStringLiteral("Z"), QStringLiteral("magnifier")},
+          {QStringLiteral("ctrl-Z"), QStringLiteral("magnification")},
           {QStringLiteral("shift-Z"), QStringLiteral("colour-vision simulation")},
           {QStringLiteral("V   H"), QStringLiteral("drop a guide")},
           {{}, QStringLiteral("Set")},
